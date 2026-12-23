@@ -1,0 +1,26 @@
+/* Maps of the finished layer: scale on top of the stage, map buttons at the bottom */
+#defects { opacity: 0; transition: opacity .3s; }
+#stage.finished { cursor: crosshair; }
+#stage.finished #defects { opacity: 1; }
+#stage.finished #heat { visibility: hidden; }
+#mapScale, #mapTabs { position: absolute; left: 0; right: 0; color: #f2f4f3; background: rgb(13 14 14 / .88); }
+#mapScale { top: 0; padding: 8px 12px 9px; font-size: 14px; line-height: 1.25; pointer-events: none; }
+#mapScale p { margin: 0; }
+#mapBar { height: 8px; margin: 6px 0 3px; border-radius: 2px; }
+#mapTicks { display: flex; justify-content: space-between; font-size: 13px; }
+#mapTabs { bottom: 0; display: flex; cursor: default; }
+#stage #mapTabs button {
+    flex: 1 1 auto; min-height: 44px; padding: 0 4px; border: 0; border-top: 3px solid transparent; border-radius: 0;
+    background: none; color: #c3c9c8; font-size: 14px; font-weight: 400;
+}
+#stage #mapTabs button[aria-pressed=true] { border-top-color: #ffd21f; color: #fff; font-weight: 700; }
+#stage #mapTabs button:focus-visible { outline: 2px solid #fff; outline-offset: -4px; }
+#mapValue {
+    position: absolute; top: 0; left: 0; padding: 4px 9px; border-radius: 5px; background: #f6f7f7; color: #17191a;
+    font-size: 14px; white-space: nowrap; pointer-events: none;
+}
+#stage.finished #hint { display: none; }
+/* Small screens: shrink the bed a little so the bars don't cover the part */
+@media (max-width: 600px), (max-height: 520px) {
+    #stage.finished canvas { transform: translateY(6%) scale(.8); transition: transform .3s; }
+}

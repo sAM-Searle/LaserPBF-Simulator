@@ -1,0 +1,112 @@
+/* Intro and main menu, on top of the game page. Panels reuse the game's colours from game.html. */
+#front { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #123534; color: #fff; transition: opacity .35s; --edge: clamp(16px, 4vmin, 44px); }
+#front.gone { opacity: 0; pointer-events: none; }
+#front canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#front h2, #front h3, #front p { margin: 0; }
+#front button { flex: none; }
+#front .loading { position: absolute; inset: 0; display: grid; place-content: center; font-size: 20px; }
+#front.ready .loading { display: none; }
+
+/* Cinema bars */
+#front::before, #front::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; height: 9%; min-height: 48px; background: #0a1413; transition: transform .7s; }
+#front::before { top: 0; transform: translateY(-100%); }
+#front::after { bottom: 0; transform: translateY(100%); }
+#front.intro::before, #front.intro::after { transform: none; }
+#front.intro { cursor: pointer; }
+#introBar { position: absolute; z-index: 2; left: var(--edge); right: var(--edge); bottom: 0; height: 9%; min-height: 48px; display: flex; align-items: center; justify-content: space-between; font-size: 15px; color: #cfdcd9; }
+#front #skip { border-color: transparent; color: #fff; padding: 0 4px; min-height: 44px; text-decoration: underline; text-underline-offset: 4px; }
+
+#bubble {
+    position: absolute; z-index: 1; left: 0; top: 0; width: max-content; max-width: min(340px, 84vw); padding: 12px 18px; border-radius: 18px;
+    background: #fff; color: #17191a; font-size: clamp(19px, 2.6vmin, 26px); line-height: 1.25; font-weight: 600; text-align: center; pointer-events: none;
+}
+#bubble::after { content: ''; position: absolute; left: var(--tail, 50%); bottom: -13px; margin-left: -10px; border: 10px solid transparent; border-top: 14px solid #fff; border-bottom: 0; }
+#bubble span { display: block; animation: say .22s ease-out; }
+@keyframes say { from { opacity: 0; transform: scale(.85); } }
+
+/* Menu */
+#menu { position: absolute; z-index: 1; left: var(--edge); top: 50%; transform: translateY(-50%); width: min(28vw, 360px); display: grid; gap: 12px; }
+#menu h2 { font-size: clamp(34px, 5vw, 68px); line-height: .95; margin-bottom: clamp(6px, 2.4vh, 22px); text-shadow: 0 3px 0 #0a2422; }
+#front #menu button {
+    display: grid; align-content: center; gap: 1px; text-align: left; min-height: 56px; padding: 7px 18px; border: 0; border-radius: 8px;
+    background: #f6f7f7; color: #17191a; font-size: 21px; line-height: 1.15; box-shadow: 0 4px 0 #0a2422; transition: transform .12s, background .12s;
+}
+#front #menu button.mode { background: #ffd21f; min-height: 68px; font-size: 24px; }
+#challengeBox { position: relative; display: grid; }
+#front #menu button[aria-disabled=true] { background: #b9c1bf; color: #3b4543; cursor: default; transform: none; }
+/* Why Challenge mode is locked: on hover, on keyboard focus, or after a tap */
+#lockNote {
+    position: absolute; z-index: 2; left: calc(100% + 16px); top: -4px; width: 236px; padding: 12px 16px; border-radius: 14px;
+    background: #fff; color: #17191a; font-size: 16px; line-height: 1.3; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .15s;
+    --ink: #17191a; --muted: #6a7375;
+}
+#lockNote::before { content: ''; position: absolute; right: 100%; top: 28px; border: 9px solid transparent; border-right-color: #fff; border-left: 0; }
+#lockNote ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
+#lockNote li { display: flex; justify-content: space-between; align-items: center; font-weight: 600; }
+.told #lockNote, #openChallenge:focus-visible + #lockNote { visibility: visible; opacity: 1; }
+@media (hover: hover) { #challengeBox:hover #lockNote { visibility: visible; opacity: 1; } }
+#menu small { font-size: 15px; font-weight: 400; }
+#front #menu button:active { transform: translateY(3px); }
+@media (hover: hover) { #front #menu button:hover { transform: translateX(8px); background: #fff; } #front #menu button.mode:hover { background: #ffe163; } #front #menu button.mode[aria-disabled=true]:hover { background: #b9c1bf; transform: none; } }
+#front button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+#sheet button:focus-visible { outline-color: var(--ink) !important; }
+@media (max-aspect-ratio: 1/1) {
+    #menu { top: auto; bottom: max(20px, 3.5vh); transform: none; width: auto; right: var(--edge); grid-template-columns: 1fr 1fr; gap: 12px; }
+    #menu h2 { position: fixed; left: var(--edge); right: var(--edge); top: max(26px, 5vh); font-size: clamp(38px, 11.5vw, 84px); }
+    #menu .mode { grid-column: 1 / 3; }
+    #lockNote { left: 0; right: 0; width: auto; top: auto; bottom: calc(100% + 14px); }
+    #lockNote::before { right: auto; left: 34px; top: 100%; margin: 0; border: 9px solid transparent; border-top-color: #fff; border-bottom: 0; }
+    #front #menu button:not(.mode) { text-align: center; }
+}
+@media (min-aspect-ratio: 1/1) and (max-height: 460px) {
+    #menu { gap: 8px; }
+    #menu h2 { margin-bottom: 0; font-size: 32px; }
+    #front #menu button, #front #menu button.mode { min-height: 46px; padding-block: 3px; font-size: 19px; }
+    #menu small { font-size: 13px; }
+}
+
+/* Help, settings and shape picker */
+#sheet { position: absolute; z-index: 3; gap: 0; left: var(--edge); top: var(--edge); bottom: var(--edge); width: min(640px, 100% - var(--edge) * 2); display: flex; flex-direction: column; border-radius: 14px; background: var(--panel); color: var(--ink); overflow: hidden; }
+#sheet header { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 2px solid var(--track); }
+#sheet header h2 { font-size: 26px; line-height: 1.1; }
+#front #back { min-height: 44px; }
+#sheetBody { overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px 28px; -webkit-user-select: text; user-select: text; }
+#sheetBody h3 { font-size: 21px; line-height: 1.2; margin: 26px 0 8px; }
+#sheetBody h3:first-child { margin-top: 0; }
+#sheetBody h3.part { margin-top: 38px; padding-top: 22px; border-top: 2px solid var(--track); font-size: 26px; }
+#sheetBody p, #sheetBody li { max-width: 62ch; line-height: 1.5; }
+#sheetBody p + p { margin-top: 10px; }
+#sheetBody ul, #sheetBody ol { margin: 0; padding-left: 1.3em; display: grid; gap: 7px; }
+#sheetBody dl { margin: 12px 0 0; display: grid; gap: 14px; }
+#sheetBody dt { font-weight: 700; display: flex; align-items: center; gap: 8px; }
+#sheetBody dt i { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+#sheetBody dd { margin: 2px 0 0; line-height: 1.5; }
+#sheetBody .tracks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; padding: 0; list-style: none; }
+#sheetBody .tracks li { font-size: 14px; line-height: 1.3; }
+#sheetBody .tracks svg { display: block; width: 100%; border-radius: 8px; margin-bottom: 6px; }
+#shapes { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 12px; margin-top: 16px; }
+#front #shapes button { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; line-height: 1.2; border-color: var(--track); }
+#front #shapes button:hover { border-color: var(--ink); }
+#shapes .shape { width: 74px; height: 74px; }
+#front #shapes button:disabled { border-color: transparent; }
+#shapes button:disabled .shape { opacity: .45; }
+#sheetBody > button.main { width: 100%; margin-bottom: 14px; }
+.stars { display: inline-flex; gap: 2px; vertical-align: middle; }
+.stars svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linejoin: round; }
+.stars .won { fill: #ffd21f; stroke: var(--ink); }
+#total { flex: none; }
+#hint { font-size: clamp(15px, 2.6vmin, 22px); }
+#earned { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+#shapes small { font-weight: 400; color: var(--muted); font-size: 14px; }
+.setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--track); }
+.setting > span:first-child { flex: 1 1 210px; line-height: 1.3; }
+.setting small { display: block; color: var(--muted); font-size: 14px; }
+.choice { display: flex; border: 2px solid var(--ink); border-radius: 8px; overflow: hidden; }
+#front .choice button { border: 0; border-radius: 0; min-height: 44px; padding: 0 14px; }
+#front .choice button[aria-pressed=true] { background: #ffd21f; color: #17191a; }
+#front .choice button:focus-visible { outline-offset: -4px; }
+
+/* The way back, beside the layer title in the game */
+#titleRow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#titleRow button { flex: none; min-height: 44px; margin-block: -9px; }
+@media (prefers-reduced-motion: reduce) { #front, #front * { transition: none !important; animation: none !important; } }

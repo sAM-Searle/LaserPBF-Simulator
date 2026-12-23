@@ -1,0 +1,271 @@
+// Finished layers as saved runs: recording the laser path, replaying it, ranking and storage.
+// Runs in the browser and in Node (see tests/runs.test.js).
+//
+// A run is plain JSON:
+//   { v, id, date, player, input, rules, layer, shape, overall, scores, seconds, laser, path }
+// `player` is a call sign, never a real name.
+// `path` holds the laser's position in every simulation step. The game simulates exactly what is
+// recorded, so replaying a run rebuilds the whole layer: score, heat, melted area.
+(function (root) {
+    const FORMAT = 1;
+    const GRID = 10;      // recorded positions per game unit
+    const THIN = 0.2;     // game units; points this close to a straight line are left out
+
+    // ---- Path text: whole numbers, 7 bits per byte, in base64 ----
+    // [steps off, steps on, then for each step on: points * 2 + (1 if it starts somewhere new),
+    // the start if new, the points], repeated. Positions are differences from the previous one.
+
+    function toText(numbers) {
+        let bytes = '';
+        for (let n of numbers) {
+            for (; n > 127; n = Math.floor(n / 128)) bytes += String.fromCharCode((n % 128) + 128);
+            bytes += String.fromCharCode(n);
+        }
+        return btoa(bytes);
+    }
+
+    function fromText(text) {
+        const bytes = atob(text), numbers = [];
+        for (let i = 0; i < bytes.length; i++) {
+            let n = 0, unit = 1;
+            for (; bytes.charCodeAt(i) > 127; i++, unit *= 128) n += (bytes.charCodeAt(i) - 128) * unit;
+            numbers.push(n + bytes.charCodeAt(i) * unit);
+        }
+        return numbers;
+    }
+
+    const fold = n => (n < 0 ? -2 * n - 1 : 2 * n); // small negatives stay small numbers
+    const unfold = n => (n % 2 ? -(n + 1) / 2 : n / 2);
+
+    // `steps` has one entry per simulation step: a list of [x, y] on the grid, or null for laser off
+    function encodePath(steps) {
+        const out = [];
+        let last = [0, 0], i = 0;
+        const write = p => { out.push(fold(p[0] - last[0]), fold(p[1] - last[1])); last = p; };
+        while (i < steps.length) {
+            const off = i;
+            while (i < steps.length && !steps[i]) i++;
+            const on = i;
+            while (i < steps.length && steps[i]) i++;
+            out.push(on - off, i - on);
+            for (let s = on; s < i; s++) {
+                const [start, ...rest] = steps[s];
+                const fresh = s === on || start[0] !== last[0] || start[1] !== last[1];
+                out.push(rest.length * 2 + (fresh ? 1 : 0));
+                if (fresh) write(start);
+                rest.forEach(write);
+            }
+        }
+        return toText(out);
+    }
+
+    // The path back as one entry per step: a list of {x, y} in game units, or null for laser off
+    // Throws when the path has more steps than `maxSteps`.
+    function decodePath(text, maxSteps = Infinity) {
+        const numbers = fromText(text), steps = [];
+        let i = 0, x = 0, y = 0;
+        const read = () => {
+            x += unfold(numbers[i++]);
+            y += unfold(numbers[i++]);
+            return { x: x / GRID, y: y / GRID };
+        };
+        while (i < numbers.length) {
+            if (steps.length + numbers[i] + (numbers[i + 1] ?? 0) > maxSteps) throw new RangeError('path too long');
+            for (let off = numbers[i++]; off > 0; off--) steps.push(null);
+            for (let on = numbers[i++]; on > 0; on--) {
+                const head = numbers[i++];
+                const points = [head % 2 ? read() : { x: x / GRID, y: y / GRID }];
+                for (let n = Math.floor(head / 2); n > 0; n--) points.push(read());
+                steps.push(points);
+            }
+        }
+        return steps;
+    }
+
+    function offLine(p, a, b) {
+        const dx = b[0] - a[0], dy = b[1] - a[1];
+        const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+    }
+
+    // ---- Recording ----
+    class RunRecorder {
+        constructor() { this.reset(); }
+
+        reset() {
+            this.steps = [];
+            this.laser = null;
+        }
+
+        // Takes the laser's movement in one step and returns what to simulate: the same
+        // movement on the recording grid, so the saved path and the played one are identical.
+        step(path, laser) {
+            if (!path || !path.length) {
+                if (this.laser) this.steps.push(null); // nothing happens before the first shot
+                return null;
+            }
+            this.laser ??= { power: laser.power, spotRadius: laser.spotRadius, cooling: laser.cooling };
+            const all = path.map(p => [Math.round(p.x * GRID), Math.round(p.y * GRID)]);
+            const kept = [all[0]];
+            for (let i = 1; i < all.length; i++) {
+                const a = kept[kept.length - 1], b = all[i + 1];
+                if (b ? offLine(all[i], a, b) > THIN * GRID : all[i][0] !== a[0] || all[i][1] !== a[1]) kept.push(all[i]);
+            }
+            this.steps.push(kept);
+            return kept.map(([x, y]) => ({ x: x / GRID, y: y / GRID }));
+        }
+
+        // The finished layer as a run. The player is filled in when it is saved.
+        finish(result, config) {
+            return {
+                v: FORMAT,
+                id: Date.now().toString(36) + Math.random().toString(36).slice(2, 10),
+                date: new Date().toISOString(),
+                rules: rulesId(config),
+                layer: result.layer,
+                shape: result.shape,
+                overall: result.overall,
+                scores: { ...result.scores },
+                seconds: result.measured.seconds,
+                laser: this.laser,
+                path: encodePath(this.steps)
+            };
+        }
+    }
+
+    // Scores only compare, and paths only replay, under the same physics and scoring.
+    // Any change to those settings gives a new id, and with it a fresh leaderboard.
+    function rulesId({ stage, sim, scoring }) {
+        const { grades, ...counted } = scoring;
+        let hash = 5381;
+        for (const c of JSON.stringify([stage, sim, counted])) hash = (hash * 33 + c.charCodeAt(0)) % 4294967296;
+        return hash.toString(36);
+    }
+
+    // Build the layer again from a saved run. Returns the finished simulation.
+    function replay(run, core, config) {
+        const sim = new core.LayerSim(core.getLayer(run.layer, config.stage.size), config);
+        for (const path of decodePath(run.path)) sim.step(path, run.laser);
+        return sim;
+    }
+
+    // ---- Ranking ----
+    // Each player counts once, with their best. Equal scores go to the quicker build.
+    const better = (a, b) => b.overall - a.overall || a.seconds - b.seconds || (a.date < b.date ? -1 : 1);
+
+    function bestPerPlayer(runs) {
+        const best = new Map();
+        for (const run of [...runs].sort(better)) if (!best.has(run.player)) best.set(run.player, run);
+        return [...best.values()];
+    }
+
+    const layerBoard = (runs, layer) => bestPerPlayer(runs.filter(r => r.layer === layer));
+
+    // Everyone's best score on each layer, added up
+    function totalBoard(runs) {
+        const totals = new Map();
+        for (const layer of new Set(runs.map(r => r.layer))) {
+            for (const run of layerBoard(runs, layer)) {
+                const t = totals.get(run.player) ?? { player: run.player, overall: 0, seconds: 0, layers: 0, date: '' };
+                t.overall += run.overall;
+                t.seconds += run.seconds;
+                t.layers++;
+                if (run.date > t.date) t.date = run.date;
+                totals.set(run.player, t);
+            }
+        }
+        return [...totals.values()].sort(better);
+    }
+
+    // ---- Players ----
+    // Call signs are put together from these lists. Nobody types a name, so the public
+    // leaderboard has no offensive names to clean up and no real ones to protect.
+    const FIRST = ['Amber', 'Argon', 'Bold', 'Brisk', 'Bright', 'Calm', 'Chrome', 'Clever', 'Cobalt', 'Copper', 'Cosmic',
+        'Dapper', 'Eager', 'Electric', 'Fused', 'Gentle', 'Glowing', 'Golden', 'Hasty', 'Humble', 'Iron', 'Jolly', 'Lucky',
+        'Mellow', 'Mighty', 'Molten', 'Nickel', 'Nimble', 'Polished', 'Quiet', 'Rapid', 'Shiny', 'Silver', 'Steady',
+        'Sunny', 'Titan', 'Turbo', 'Velvet', 'Vivid', 'Witty'];
+    const SECOND = ['Anvil', 'Badger', 'Beacon', 'Beam', 'Comet', 'Condor', 'Dolphin', 'Dynamo', 'Falcon', 'Ferret', 'Forge',
+        'Fox', 'Gecko', 'Hammer', 'Heron', 'Ibex', 'Jaguar', 'Kestrel', 'Lantern', 'Lynx', 'Magpie', 'Marmot', 'Meteor',
+        'Narwhal', 'Otter', 'Owl', 'Panda', 'Photon', 'Pilot', 'Puffin', 'Quokka', 'Raven', 'Rocket', 'Spark', 'Sparrow',
+        'Tiger', 'Turbine', 'Walrus', 'Wizard', 'Yak'];
+    const pick = list => list[Math.floor(Math.random() * list.length)];
+    const callSign = () => `${pick(FIRST)} ${pick(SECOND)} ${10 + Math.floor(Math.random() * 90)}`;
+
+    function isCallSign(name) {
+        const [first, second, number, ...rest] = String(name).split(' ');
+        return FIRST.includes(first) && SECOND.includes(second) && /^[1-9]\d$/.test(number) && !rest.length;
+    }
+
+    // ---- Storage ----
+    // Keeps runs in this browser. The leaderboard only uses these methods, so a store that
+    // shares them between players can take its place once the game has a host:
+    //   save(run, player)    keep a finished run, path included; returns { rank } on its layer
+    //   layers()             [{ layer, shape }] that have runs, in order
+    //   board(layer)         ranked rows for one layer, or for all of them when layer is null
+    //   path(id)             the full run, or null if its path is no longer kept
+    //   forget(player)       delete everything this player saved
+    class LocalStore {
+        constructor(storage, rules) {
+            this.storage = storage;
+            this.rules = rules;
+        }
+
+        _all() {
+            try { return JSON.parse(this.storage.getItem('lpbf:runs')) ?? []; } catch { return []; }
+        }
+
+        _runs() { return this._all().filter(r => r.rules === this.rules); }
+
+        async save(run, player) {
+            const { path, ...summary } = { ...run, player: player.name };
+            const write = () => {
+                this.storage.setItem(`lpbf:path:${run.id}`, path);
+                this.storage.setItem('lpbf:runs', JSON.stringify([...this._all().filter(r => r.id !== run.id), summary]));
+            };
+            for (;;) {
+                try {
+                    write();
+                    return { rank: layerBoard(this._runs(), run.layer).findIndex(r => r.player === player.name) + 1 };
+                } catch (error) {
+                    if (!this._dropOldest(run.id)) {
+                        this.storage.removeItem(`lpbf:path:${run.id}`);
+                        throw error;
+                    }
+                }
+            }
+        }
+
+        // The browser is full: give up the oldest path that isn't on a leaderboard
+        _dropOldest(except) {
+            const runs = this._runs();
+            const listed = new Set([...new Set(runs.map(r => r.layer))].flatMap(l => layerBoard(runs, l)).map(r => r.id));
+            const old = this._all().find(r => r.id !== except && !listed.has(r.id) && this.storage.getItem(`lpbf:path:${r.id}`));
+            if (old) this.storage.removeItem(`lpbf:path:${old.id}`);
+            return Boolean(old);
+        }
+
+        async layers() {
+            const shapes = new Map(this._runs().map(r => [r.layer, r.shape]));
+            return [...shapes].sort((a, b) => a[0] - b[0]).map(([layer, shape]) => ({ layer, shape }));
+        }
+
+        async board(layer) {
+            return layer === null ? totalBoard(this._runs()) : layerBoard(this._runs(), layer);
+        }
+
+        async path(id) {
+            const run = this._all().find(r => r.id === id), path = this.storage.getItem(`lpbf:path:${id}`);
+            return run && path ? { ...run, path } : null;
+        }
+
+        async forget(player) {
+            const all = this._all();
+            for (const r of all) if (r.player === player.name) this.storage.removeItem(`lpbf:path:${r.id}`);
+            this.storage.setItem('lpbf:runs', JSON.stringify(all.filter(r => r.player !== player.name)));
+        }
+    }
+
+    const api = { RunRecorder, encodePath, decodePath, replay, rulesId, layerBoard, totalBoard, LocalStore, callSign, isCallSign, GRID };
+    if (typeof module !== 'undefined' && module.exports) module.exports = api;
+    else root.GameRuns = api;
+})(typeof window !== 'undefined' ? window : globalThis);
