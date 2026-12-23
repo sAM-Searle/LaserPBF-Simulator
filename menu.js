@@ -35,6 +35,22 @@
     const drawStars = n => `<span class="stars" role="img" aria-label="${n} of ${FULL_STARS} stars">${STAR_SCORES.map((_, i) =>
         `<svg viewBox="0 0 24 24" class="${i < n ? 'won' : ''}"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.4-6 3.4 1.3-6.7-5-4.6 6.8-.8z"/></svg>`).join('')}</span>`;
 
+    // ---- Player ----
+    // Progress belongs to a player (profile.js); the other saved choices belong to this device
+    lpbfProfile.players.progress = {
+        get: () => ({ campaign: saved.campaign, best: saved.best, stars: saved.stars }),
+        set({ campaign, best, stars }) {
+            Object.assign(saved, { campaign, best, stars });
+            save();
+        }
+    };
+    addEventListener('lpbf:player', ({ detail }) => {
+        labelModes();
+        if (!detail.switched) return;
+        closeSheet();
+        if (!game.paused) showMenu(); // the layer on the bed was the previous player's
+    });
+
     // ---- Page ----
     front.insertAdjacentHTML('beforeend', `
         <canvas aria-hidden="true"></canvas>
@@ -50,6 +66,7 @@
             <button id="openHelp">Help</button>
             <button id="openSettings">Settings</button>
         </nav>
+        <button id="playerChip" hidden></button>
         <section id="sheet" aria-labelledby="sheetTitle" hidden>
             <header><button id="back">Back</button><h2 id="sheetTitle"></h2></header>
             <div id="sheetBody" tabindex="-1"></div>
@@ -89,13 +106,16 @@
         stage = state;
         front.classList.toggle('intro', state === 'intro');
         $('introBar').hidden = state !== 'intro';
-        $('menu').hidden = state !== 'menu';
+        $('menu').hidden = $('playerChip').hidden = state !== 'menu';
         if (state !== 'menu') return;
         labelModes();
         if (before === 'intro' && !saved.seenIntro) { saved.seenIntro = true; save(); }
     }
 
     function labelModes() {
+        const { name, avatar, guest } = lpbfProfile.players.current;
+        $('playerChip').innerHTML = `${GamePlayers.avatarSvg(avatar)}<span></span>`;
+        $('playerChip').lastChild.textContent = guest ? 'Create player' : name;
         $('campaignLabel').textContent = `Layer ${saved.campaign + 1}: ${GameCore.getLayer(saved.campaign, 1).name}`;
         const open = challengeOpen();
         $('openChallenge').setAttribute('aria-disabled', !open);
@@ -203,6 +223,10 @@
             $('challengeBox').classList.toggle('told');
             return;
         }
+        if (lpbfProfile.players.current.guest) { // Challenge mode is played under a username
+            lpbfProfile.create(openChallenge);
+            return;
+        }
         openSheet('Challenge mode', `
             <p>Any shape, as often as you like. Your best score for each one is kept.</p>
             ${shapeGrid('challenge', i => ({ layer: i, note: saved.best[i] === undefined ? 'Not tried yet' : `Best ${saved.best[i]}` }))}`);
@@ -247,7 +271,8 @@
                 <li>Once ${pct(scoring.minFillToFinish)} is filled you can press Finish layer. Keep going first if you see gaps.</li>
                 <li>You get a score out of 100. Try the layer again, or move on to the next one.</li>
             </ol>
-            <p style="margin-top:10px"><b>Campaign</b> takes you through the layers in order and remembers where you were. You can go back to a layer for more stars. <b>Challenge mode</b> lets you pick any shape and beat your best score. It opens once the first ${PARTS_TO_UNLOCK} campaign parts have ${FULL_STARS} stars each.</p>
+            <p style="margin-top:10px"><b>Campaign</b> takes you through the layers in order and remembers where you were. You can go back to a layer for more stars. <b>Challenge mode</b> lets you pick any shape and beat your best score. It opens once the first ${PARTS_TO_UNLOCK} campaign parts have ${FULL_STARS} stars each, and asks you to make a player with a username and avatar.</p>
+            <p>Your progress is saved in this browser by itself. To go on on another device, open your player in the menu and take your progress code along.</p>
 
             <h3>How to score well</h3>
             <ul class="tracks">
@@ -295,6 +320,7 @@
     $('openCampaign').addEventListener('click', openCampaign);
     $('openHelp').addEventListener('click', openHelp);
     $('openSettings').addEventListener('click', openSettings);
+    $('playerChip').addEventListener('click', () => lpbfProfile.open());
     $('back').addEventListener('click', closeSheet);
     $('toMenu').addEventListener('click', showMenu);
     $('skip').addEventListener('click', e => { e.stopPropagation(); showMenu(); });

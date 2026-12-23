@@ -1,4 +1,4 @@
-/* Intro and main menu, on top of the game page. Panels reuse the game's colours from game.html. */
+/* Intro and main menu, on top of the game page. Panels reuse the game's colours from index.html. */
 #front { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #123534; color: #fff; transition: opacity .35s; --edge: clamp(16px, 4vmin, 44px); }
 #front.gone { opacity: 0; pointer-events: none; }
 #front canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

@@ -8,26 +8,9 @@
     const VIEW = 460;         // game units shown around the part, so small screens see the path larger
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    // Some browsers and embedded pages block storage. The game then remembers until it is closed.
-    function openStorage() {
-        try {
-            localStorage.setItem('lpbf:test', '1');
-            localStorage.removeItem('lpbf:test');
-            return localStorage;
-        } catch {
-            const items = new Map();
-            return { getItem: k => items.get(k) ?? null, setItem: (k, v) => items.set(k, v), removeItem: k => items.delete(k), brief: true };
-        }
-    }
-    const storage = openStorage();
-    const store = new GameRuns.LocalStore(storage, GameRuns.rulesId(GameConfig));
-
-    let player = storage.getItem('lpbf:player');
-    if (!GameRuns.isCallSign(player)) setPlayer(GameRuns.callSign());
-    function setPlayer(name) {
-        player = name;
-        try { storage.setItem('lpbf:player', name); } catch { /* full: the name lasts until the page closes */ }
-    }
+    const { players } = lpbfProfile; // who is playing, and where runs are kept (profile.js)
+    const { store } = players;
+    const { avatarSvg, defaultAvatar } = GamePlayers;
 
     document.body.insertAdjacentHTML('beforeend', `
         <dialog id="board" aria-labelledby="boardTitle">
@@ -38,10 +21,10 @@
                 <div id="boardPath" hidden><canvas width="600" height="600" role="img" aria-label="Laser path"></canvas><p></p></div>
             </div>
             <footer>
-                <p>You are <b id="boardPlayer"></b>. ${storage.brief
+                <p>You are <b id="boardPlayer"></b>. ${lpbfProfile.brief
                     ? 'This browser blocks saving, so scores and laser paths are lost when you close the page.'
                     : 'Scores and laser paths are saved in this browser only.'}</p>
-                <button id="boardNew">New player</button>
+                <button id="boardProfile">Change player</button>
                 <button id="boardForget">Delete my scores</button>
             </footer>
         </dialog>`);
@@ -53,7 +36,7 @@
         const button = $('boardButton');
         const run = { ...game.recorder.finish(detail, GameConfig), input: matchMedia('(pointer: coarse)').matches ? 'touch' : 'mouse' };
         try {
-            const { rank } = await store.save(run, { name: player });
+            const { rank } = await store.save(run, players.current);
             button.textContent = `Your best is number ${rank}`;
         } catch {
             button.textContent = 'Score not saved: browser storage is full';
@@ -78,6 +61,7 @@
         const layer = select.value === 'all' ? null : Number(select.value);
         const board = await store.board(layer);
         if (mine !== request) return;
+        const { name: player } = players.current;
         $('boardPlayer').textContent = player;
         stopPath();
         pathBox.hidden = layer === null || !board.length;
@@ -89,7 +73,9 @@
             line.className = row.player === player ? 'boardRow mine' : 'boardRow';
             const cell = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
             const detail = layer === null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : `${row.seconds.toFixed(1)} s`;
-            line.append(cell('span', i + 1), cell('span', row.player), cell('span', detail), cell('b', row.overall));
+            const face = cell('span', '');
+            face.innerHTML = avatarSvg(row.avatar ?? defaultAvatar(row.player));
+            line.append(cell('span', i + 1), face, cell('span', row.player), cell('span', detail), cell('b', row.overall));
             if (layer !== null) {
                 line.setAttribute('aria-pressed', 'false');
                 line.addEventListener('click', () => showPath(row, line));
@@ -163,9 +149,10 @@
     $('boardClose').addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => { stopPath(); forgetSure(false); });
     select.addEventListener('change', showBoard);
-    $('boardNew').addEventListener('click', () => {
-        setPlayer(GameRuns.callSign());
-        showBoard();
+    $('boardProfile').addEventListener('click', () => lpbfProfile.open());
+    window.addEventListener('lpbf:player', () => {
+        $('boardButton').textContent = 'Leaderboard';
+        if (dialog.open) open(select.value === 'all' ? null : Number(select.value));
     });
 
     // Deleting asks for a second press
@@ -177,7 +164,7 @@
     $('boardForget').addEventListener('click', async () => {
         if (!sure) return forgetSure(true);
         forgetSure(false);
-        await store.forget({ name: player });
+        await store.forget(players.current);
         $('boardButton').textContent = 'Leaderboard';
         open(select.value === 'all' ? null : Number(select.value));
     });

@@ -1,4 +1,4 @@
-// Settings for the layer game (game.html). Loaded after config.js, so it can
+// Settings for the layer game (index.html). Loaded after config.js, so it can
 // reuse BrushConfig and adjust the powder bed for the game's square stage.
 const GameConfig = {
     // Stage size in game units (the canvas is scaled to the screen by CSS)

@@ -32,10 +32,10 @@
         function checkStatus() {
             addResult('🔄 Checking thermal simulator...', 'info');
             // Check if main page loads
-            fetch('/index.html')
+            fetch('/simulator.html')
                 .then(response => {
                     if (response.ok) {
-                        addResult('✅ index.html loads successfully', 'success');
+                        addResult('✅ simulator.html loads successfully', 'success');
                         
                         // Check scripts
                         return Promise.all([
@@ -45,7 +45,7 @@
                             fetch('/background.js')
                         ]);
                     } else {
-                        throw new Error('Failed to load index.html');
+                        throw new Error('Failed to load simulator.html');
                     }
                 })
                 .then(responses => {
@@ -65,7 +65,7 @@
                     // Test JavaScript execution
                     const iframe = document.createElement('iframe');
                     iframe.style.display = 'none';
-                    iframe.src = '/index.html';
+                    iframe.src = '/simulator.html';
                     iframe.onload = () => {
                         setTimeout(() => {
                             try {

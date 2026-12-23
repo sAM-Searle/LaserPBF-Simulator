@@ -2,8 +2,8 @@
 // Runs in the browser and in Node (see tests/runs.test.js).
 //
 // A run is plain JSON:
-//   { v, id, date, player, input, rules, layer, shape, overall, scores, seconds, laser, path }
-// `player` is a call sign, never a real name.
+//   { v, id, date, player, avatar, input, rules, layer, shape, overall, scores, seconds, laser, path }
+// `player` is a username, or a call sign for someone who hasn't chosen one yet.
 // `path` holds the laser's position in every simulation step. The game simulates exactly what is
 // recorded, so replaying a run rebuilds the whole layer: score, heat, melted area.
 (function (root) {
@@ -149,6 +149,16 @@
         return sim;
     }
 
+    // Is this really a run? For runs that come from a file or another player.
+    function isRun(run) {
+        const number = (n, max) => typeof n === 'number' && n >= 0 && n <= max;
+        if (!run || run.v !== FORMAT || !/^[\w-]{1,40}$/.test(run.id) || !Number.isInteger(run.layer) || typeof run.path !== 'string') return false;
+        if (!number(run.layer, 9999) || !number(run.overall, 100) || !number(run.seconds, 3600)) return false;
+        if (![run.date, run.rules, run.shape].every(t => typeof t === 'string' && t.length < 60)) return false;
+        if (!['power', 'spotRadius', 'cooling'].every(k => number(run.laser?.[k], 1000))) return false;
+        try { return decodePath(run.path, 3600 * 60).length > 0; } catch { return false; }
+    }
+
     // ---- Ranking ----
     // Each player counts once, with their best. Equal scores go to the quicker build.
     const better = (a, b) => b.overall - a.overall || a.seconds - b.seconds || (a.date < b.date ? -1 : 1);
@@ -166,7 +176,7 @@
         const totals = new Map();
         for (const layer of new Set(runs.map(r => r.layer))) {
             for (const run of layerBoard(runs, layer)) {
-                const t = totals.get(run.player) ?? { player: run.player, overall: 0, seconds: 0, layers: 0, date: '' };
+                const t = totals.get(run.player) ?? { player: run.player, avatar: run.avatar, overall: 0, seconds: 0, layers: 0, date: '' };
                 t.overall += run.overall;
                 t.seconds += run.seconds;
                 t.layers++;
@@ -178,8 +188,7 @@
     }
 
     // ---- Players ----
-    // Call signs are put together from these lists. Nobody types a name, so the public
-    // leaderboard has no offensive names to clean up and no real ones to protect.
+    // Until players choose a username (players.js), they go by a call sign from these lists.
     const FIRST = ['Amber', 'Argon', 'Bold', 'Brisk', 'Bright', 'Calm', 'Chrome', 'Clever', 'Cobalt', 'Copper', 'Cosmic',
         'Dapper', 'Eager', 'Electric', 'Fused', 'Gentle', 'Glowing', 'Golden', 'Hasty', 'Humble', 'Iron', 'Jolly', 'Lucky',
         'Mellow', 'Mighty', 'Molten', 'Nickel', 'Nimble', 'Polished', 'Quiet', 'Rapid', 'Shiny', 'Silver', 'Steady',
@@ -204,6 +213,8 @@
     //   board(layer)         ranked rows for one layer, or for all of them when layer is null
     //   path(id)             the full run, or null if its path is no longer kept
     //   forget(player)       delete everything this player saved
+    //   rename(from, to, avatar)   give a player's runs a new name and avatar
+    //   runsOf(name)         all of a player's runs whose path is still kept
     class LocalStore {
         constructor(storage, rules) {
             this.storage = storage;
@@ -217,7 +228,7 @@
         _runs() { return this._all().filter(r => r.rules === this.rules); }
 
         async save(run, player) {
-            const { path, ...summary } = { ...run, player: player.name };
+            const { path, ...summary } = { ...run, player: player.name, avatar: player.avatar };
             const write = () => {
                 this.storage.setItem(`lpbf:path:${run.id}`, path);
                 this.storage.setItem('lpbf:runs', JSON.stringify([...this._all().filter(r => r.id !== run.id), summary]));
@@ -258,6 +269,15 @@
             return run && path ? { ...run, path } : null;
         }
 
+        async rename(from, to, avatar) {
+            this.storage.setItem('lpbf:runs', JSON.stringify(this._all().map(r => (r.player === from ? { ...r, player: to, avatar } : r))));
+        }
+
+        async runsOf(name) {
+            const runs = await Promise.all(this._all().filter(r => r.player === name).map(r => this.path(r.id)));
+            return runs.filter(Boolean);
+        }
+
         async forget(player) {
             const all = this._all();
             for (const r of all) if (r.player === player.name) this.storage.removeItem(`lpbf:path:${r.id}`);
@@ -265,7 +285,7 @@
         }
     }
 
-    const api = { RunRecorder, encodePath, decodePath, replay, rulesId, layerBoard, totalBoard, LocalStore, callSign, isCallSign, GRID };
+    const api = { RunRecorder, encodePath, decodePath, replay, rulesId, layerBoard, totalBoard, LocalStore, callSign, isCallSign, isRun, GRID };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.GameRuns = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Thermal Brush Simulator</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        body { margin: 0; padding: 0; background: rgb(0, 0, 0); overflow: hidden; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        #stage { position: relative; width: fit-content; height: fit-content; transform-origin: center; }
+        canvas { display: block; touch-action: none; }
+        #bgCanvas { position: absolute; top: 0; left: 0; z-index: 0; }
+        #canvas { position: absolute; top: 0; left: 0; z-index: 1; }
+        #debug { position: absolute; top: 10px; left: 10px; color: white; font-family: monospace; z-index: 2; }
+        #freezeBtn { position: absolute; top: 10px; right: 10px; z-index: 4; padding: 6px 10px; border: 1px solid #777; background: #222; color: #fff; border-radius: 4px; cursor: pointer; }
+        #freezeBtn:hover { background: #333; }
+    </style>
+</head>
+<body>
+    <div id="stage">
+        <canvas id="bgCanvas"></canvas>
+        <canvas id="canvas"></canvas>
+        <button id="freezeBtn" onclick="window.freezeFrameAndWipe && window.freezeFrameAndWipe()">Freeze & Wipe</button>
+        <div id="debug"></div>
+    </div>
+    <script src="config.js"></script>
+    <script>
+        // Responsive scaling: keep canvases at fixed size, scale the stage to fit viewport
+        const bgCanvas = document.getElementById('bgCanvas');
+        const canvas = document.getElementById('canvas');
+        const stage = document.getElementById('stage');
+    // Set fixed canvas sizes from config (both drawing buffer and CSS display size)
+    bgCanvas.width = canvas.width = BrushConfig.canvas.width;
+    bgCanvas.height = canvas.height = BrushConfig.canvas.height;
+    bgCanvas.style.width = canvas.style.width = BrushConfig.canvas.width + 'px';
+    bgCanvas.style.height = canvas.style.height = BrushConfig.canvas.height + 'px';
+        stage.style.width = BrushConfig.canvas.width + 'px';
+        stage.style.height = BrushConfig.canvas.height + 'px';
+        
+        // Adaptive scaling removed: keep stage at fixed 1:1 pixel size
+        // Stage width/height are already set above to match canvas pixel dimensions
+        stage.style.transform = 'none';
+    </script>
+    <script src="background.js"></script>
+    <script>
+        // Initialize background from config
+        if (BrushConfig.background?.enabled) {
+            window.bg = new CustomBackground({
+                canvasId: 'bgCanvas',
+                animate: BrushConfig.background.animate,
+                showFPS: BrushConfig.background.showFPS,
+                pushRadius: BrushConfig.background.pushRadius,
+                bgCircleCount: BrushConfig.background.bgCircleCount,
+                topCircleCount: BrushConfig.background.topCircleCount,
+                baseColor: BrushConfig.background.baseColor,
+                interactionMode: BrushConfig.background.interactionMode
+            });
+            // Start animation if enabled
+            if (BrushConfig.background.animate) {
+                window.bg.start();
+            }
+        }
+    </script>
+    <script src="gpu-compute.js"></script>
+    <script src="main.js"></script>
+</body>
+</html>
