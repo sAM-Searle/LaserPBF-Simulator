@@ -95,7 +95,6 @@
 .stars svg { width: 20px; height: 20px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linejoin: round; }
 .stars .won { fill: #ffd21f; stroke: var(--ink); }
 #total { flex: none; }
-#hint { font-size: clamp(15px, 2.6vmin, 22px); }
 #earned { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
 #shapes small { font-weight: 400; color: var(--muted); font-size: 14px; }
 .setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 0; border-bottom: 1px solid var(--track); }

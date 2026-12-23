@@ -1,7 +1,7 @@
 // Run with: node tests/game-core.test.js
 const assert = require('assert');
 const GameConfig = require('../game-config.js');
-const { LayerSim, getLayer, LaserPath, SHAPES } = require('../game-core.js');
+const { LayerSim, getLayer, layerView, LaserPath, SHAPES } = require('../game-core.js');
 
 const size = GameConfig.stage.size;
 const laser = GameConfig.laser;
@@ -57,6 +57,13 @@ for (let i = 0; i < SHAPES.length * 2; i++) {
     for (const [x, y] of layer.contours.flat()) {
         assert(x > 60 && x < size - 60 && y > 60 && y < size - 60, `${layer.name} (${i}) stays on the bed`);
     }
+    // On screen it fills most of the bed, and keeps a margin where spill can be seen
+    const view = layerView(layer, size, GameConfig.visual.view);
+    const shown = layer.contours.flat().map(([x, y]) => [(x - view.x) * view.zoom / size, (y - view.y) * view.zoom / size]);
+    const xs = shown.map(p => p[0]), ys = shown.map(p => p[1]);
+    const largest = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    assert(largest > 0.65 && largest < 0.81, `${layer.name} (${i}) fills most of the bed, got ${largest.toFixed(2)}`);
+    assert(Math.min(...xs, ...ys) > 0.09 && Math.max(...xs, ...ys) < 0.91, `${layer.name} (${i}) keeps a margin`);
 }
 
 // The same hand movement must give the same result at every frame rate

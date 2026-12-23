@@ -22,10 +22,12 @@ class TrackPainter {
         const { grayMin, grayMax, gamma } = config.visual.bead;
         this.shades = Float32Array.from({ length: 257 }, (_, i) => grayMin + (grayMax - grayMin) * Math.pow(i / 256, gamma));
         this.pores = this._makePores();
-        this.reset();
+        this.reset({ x: 0, y: 0, zoom: 1 });
     }
 
-    reset() {
+    // view is the part of the bed that the canvas shows, see layerView in game-core.js
+    reset(view) {
+        this.view = view;
         this.frame = 1;
         this.lastMolten.fill(0);
         this.image.data.fill(0);
@@ -59,23 +61,27 @@ class TrackPainter {
         const { temp, size: cells } = sim;
         const { size, peak, lastMolten, low, base, under, underAlpha, pores, shades, frame } = this;
         const out = this.image.data;
-        const ratio = size / cells;
+        const ratio = (size / cells) * this.view.zoom; // pixels per simulation cell
+        // Where the first pixel's edge lies, counted in cells from the middle of cell 0
+        const cellSize = this.config.stage.size / cells;
+        const left0 = this.view.x / cellSize - 0.5, top0 = this.view.y / cellSize - 0.5;
+        const firstPixel = (cell, start) => Math.max(0, Math.min(size, Math.ceil((cell - start) * ratio - 0.5)));
         const wave = ripple * Math.sin(frame * 0.7);
         let dx0 = size, dy0 = size, dx1 = -1, dy1 = -1; // pixels that changed
 
         // Work through squares with a simulation cell at each corner, skipping the solid ones
         for (let cy = Math.max(0, hot.y0 - 1); cy <= Math.min(cells - 2, hot.y1); cy++) {
-            const yStart = Math.ceil((cy + 0.5) * ratio - 0.5), yEnd = Math.ceil((cy + 1.5) * ratio - 0.5);
+            const yStart = firstPixel(cy, top0), yEnd = firstPixel(cy + 1, top0);
             for (let cx = Math.max(0, hot.x0 - 1); cx <= Math.min(cells - 2, hot.x1); cx++) {
                 const c = cy * cells + cx;
                 const a = temp[c], b = temp[c + 1], d = temp[c + cells], e = temp[c + cells + 1];
                 if (a < meltTemp && b < meltTemp && d < meltTemp && e < meltTemp) continue;
-                const xStart = Math.ceil((cx + 0.5) * ratio - 0.5), xEnd = Math.ceil((cx + 1.5) * ratio - 0.5);
+                const xStart = firstPixel(cx, left0), xEnd = firstPixel(cx + 1, left0);
                 for (let y = yStart; y < yEnd; y++) {
-                    const fv = (y + 0.5) / ratio - 0.5 - cy;
+                    const fv = (y + 0.5) / ratio + top0 - cy;
                     const left = a + (d - a) * fv, right = b + (e - b) * fv;
                     for (let x = xStart; x < xEnd; x++) {
-                        const t = left + (right - left) * ((x + 0.5) / ratio - 0.5 - cx);
+                        const t = left + (right - left) * ((x + 0.5) / ratio + left0 - cx);
                         if (t < meltTemp) continue;
 
                         const i = y * size + x, p = i * 4;

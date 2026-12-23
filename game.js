@@ -2,7 +2,7 @@
 // The rules live in game-core.js, the settings in game-config.js.
 {
     const $ = id => document.getElementById(id);
-    const { LayerSim, getLayer, LaserPath } = GameCore;
+    const { LayerSim, getLayer, layerView, LaserPath } = GameCore;
     const SIZE = GameConfig.stage.size;
     const { meltTemp, ballingTemp, overheatTemp, stepsPerSecond } = GameConfig.sim;
     const visual = GameConfig.visual;
@@ -45,7 +45,7 @@
     bed.ctx.putImageData(bed.backgroundImageData, 0, 0);
     bed.ctx = loose.getContext('2d');
 
-    const tracks = new TrackPainter($('tracks'), GameConfig, SCALE);
+    const tracks = new TrackPainter($('tracks'), GameConfig, touch ? Math.min(SCALE, visual.touchTrackScale) : SCALE);
     const cells = Math.round(SIZE / GameConfig.sim.cellSize);
     function cellLayer(canvas) {
         canvas.width = canvas.height = cells;
@@ -53,9 +53,16 @@
         return { canvas, ctx, image: ctx.createImageData(cells, cells) };
     }
     const heat = cellLayer($('heat'));
+    heat.canvas.style.transformOrigin = '0 0';
     const glow = new Float32Array(cells * cells); // solid-metal glow: rises at once, fades slowly
 
     const maps = new LayerMaps($('stage'), $('defects'), GameConfig, SCALE); // shown on a finished layer
+
+    // The canvas shows only the part of the bed around the outline. Everything on screen uses
+    // screen positions (0 to SIZE across the canvas), the simulation and saved paths use bed positions.
+    // The powder is scenery, so it is drawn straight in screen positions and keeps its grain size.
+    let view = { x: 0, y: 0, zoom: 1 };
+    const toBed = p => ({ x: view.x + p.x / view.zoom, y: view.y + p.y / view.zoom });
 
     // ---- Laser input ----
     const laser = { pointerId: null, on: false, pos: null, path: new LaserPath() };
@@ -82,7 +89,8 @@
         laser.pointerId = e.pointerId;
         laser.on = true;
         laser.pos = toStage(e);
-        laser.path.press(laser.pos.x, laser.pos.y, e.timeStamp);
+        const { x, y } = toBed(laser.pos);
+        laser.path.press(x, y, e.timeStamp);
     });
 
     $('stage').addEventListener('pointermove', e => {
@@ -90,7 +98,8 @@
         const events = e.getCoalescedEvents?.() ?? [];
         for (const move of events.length ? events : [e]) {
             laser.pos = toStage(move);
-            if (laser.on) laser.path.move(laser.pos.x, laser.pos.y, move.timeStamp);
+            const { x, y } = toBed(laser.pos);
+            if (laser.on) laser.path.move(x, y, move.timeStamp);
         }
     });
 
@@ -109,9 +118,11 @@
 
     // ---- Drawing ----
     // Loose grains only move beside the laser, so only that patch is redrawn while it fires
-    const PATCH = Math.max(visual.flow.bedReach, bed.pushRadius) + 30;
+    const PUSH_RADIUS = bed.pushRadius;
     function drawLoosePowder(x, y) {
-        const ctx = bed.ctx, all = bed.topLayerCircles, margin = PATCH + 14;
+        // A whole number, so the patch leaves no seams. 16 covers the largest grain with its shadow.
+        const PATCH = Math.ceil(Math.max(visual.flow.bedReach, PUSH_RADIUS) * view.zoom) + 16;
+        const ctx = bed.ctx, all = bed.topLayerCircles, margin = PATCH + 16;
         ctx.save();
         ctx.beginPath();
         ctx.rect(Math.round(x - PATCH), Math.round(y - PATCH), PATCH * 2, PATCH * 2);
@@ -197,7 +208,7 @@
 
     // Loose powder beside the melt pool creeps up the bed with the gas flow
     function driftPowder(dt) {
-        const { bedDrift, bedReach } = visual.flow;
+        const { bedDrift } = visual.flow, bedReach = visual.flow.bedReach * view.zoom;
         for (const c of bed.topLayerCircles) {
             const dx = c.x - laser.pos.x, dy = c.y - laser.pos.y;
             if (dx * dx + dy * dy >= bedReach * bedReach) continue;
@@ -221,7 +232,7 @@
             for (; grainsDue >= 1; grainsDue--) {
                 if (grains.length >= visual.maxGrains) continue;
                 // Powder is sucked in from the rim of the melt pool, then carried off
-                const rim = game.laser.spotRadius * (0.75 + Math.random() * 0.45);
+                const rim = game.laser.spotRadius * view.zoom * (0.75 + Math.random() * 0.45);
                 const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 60;
                 grains.push({
                     x: laser.pos.x + Math.cos(a) * rim, y: laser.pos.y + Math.sin(a) * rim,
@@ -249,7 +260,10 @@
         ctx.clearRect(0, 0, SIZE, SIZE);
         ctx.beginPath();
         for (const contour of game.sim.layer.contours) {
-            contour.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+            contour.forEach(([bx, by], i) => {
+                const x = (bx - view.x) * view.zoom, y = (by - view.y) * view.zoom;
+                if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+            });
             ctx.closePath();
         }
         ctx.lineJoin = 'round';
@@ -275,13 +289,6 @@
         g.addColorStop(1, 'rgba(255, 170, 60, 0)');
         ctx.fillStyle = g;
         ctx.fillRect(0, 0, 100, 100);
-    });
-
-    const reticle = sprite(80, 80, ctx => {
-        for (const [colour, width] of [['rgba(0, 0, 0, 0.6)', 5], [visual.outline, 2]]) {
-            ctx.strokeStyle = colour; ctx.lineWidth = width;
-            ctx.beginPath(); ctx.arc(40, 40, game.laser.spotRadius / 2, 0, Math.PI * 2); ctx.stroke();
-        }
     });
 
     // The overlay remembers which area it drew on, and clears just that the next time
@@ -325,13 +332,17 @@
         if (!laser.pos || game.state !== 'playing') return;
         const { x, y } = laser.pos;
         if (firing) {
-            const r = game.laser.spotRadius * 1.5 * (1 + GameConfig.sim.poolGrowth * game.sim.swell);
+            const r = game.laser.spotRadius * view.zoom * 1.5 * (1 + GameConfig.sim.poolGrowth * game.sim.swell);
             ctx.drawImage(beam.canvas, x - r, y - r, r * 2, r * 2);
             ink(x, y, r);
             if (warning) drawWarning(ctx, x, y);
         } else {
-            ctx.drawImage(reticle.canvas, x - 40, y - 40, 80, 80);
-            ink(x, y, 40);
+            const r = (game.laser.spotRadius / 2) * view.zoom;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.6)'; ctx.lineWidth = 5; ctx.stroke();
+            ctx.strokeStyle = visual.outline; ctx.lineWidth = 2; ctx.stroke();
+            ink(x, y, r + 3);
         }
     }
 
@@ -481,6 +492,7 @@
     function showView(result) {
         $('live').hidden = $('liveButtons').hidden = result;
         $('result').hidden = $('resultButtons').hidden = !result;
+        if (result) $('hint').hidden = true;
         heat.canvas.style.visibility = result ? 'hidden' : 'visible';
         stageBox = null;
     }
@@ -490,7 +502,10 @@
         game.layerIndex = index;
         game.sim = new LayerSim(getLayer(index, SIZE), GameConfig);
         game.recorder.reset();
-        tracks.reset();
+        view = layerView(game.sim.layer, SIZE, visual.view);
+        bed.pushRadius = PUSH_RADIUS * view.zoom;
+        heat.canvas.style.transform = `scale(${view.zoom}) translate(${(-view.x / SIZE) * 100}%, ${(-view.y / SIZE) * 100}%)`;
+        tracks.reset(view);
         clearHeat();
         drawOutline();
         game.state = 'playing';
@@ -512,7 +527,7 @@
         laser.path.clear();
         game.state = 'result';
         game.lastResult = game.sim.score();
-        maps.show(game.sim, game.lastResult);
+        maps.show(game.sim, game.lastResult, view);
         showResult(game.lastResult);
         showView(true);
         window.dispatchEvent(new CustomEvent('lpbf:layerscored', { detail: game.lastResult }));
@@ -580,7 +595,8 @@
             drawHeat(dt);
         }
         if (game.state !== 'result') {
-            const temp = firing ? game.sim.poolTemperature(laser.pos.x, laser.pos.y, game.laser) : 0;
+            const at = firing && toBed(laser.pos);
+            const temp = firing ? game.sim.poolTemperature(at.x, at.y, game.laser) : 0;
             updateWarning(firing, temp, dt);
             // Ten times a second is plenty for numbers, and page updates are costly on phones
             if (now - lastPanel > 100) {

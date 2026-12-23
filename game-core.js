@@ -82,6 +82,21 @@
         };
     }
 
+    // The square part of the bed that is shown for a layer: its top left corner, and how far it is
+    // zoomed in. A position p on the bed appears at (p - corner) * zoom.
+    function layerView(layer, stageSize, { fill, maxZoom }) {
+        const points = layer.contours.flat();
+        const range = axis => {
+            const values = points.map(p => p[axis]);
+            return [Math.min(...values), Math.max(...values)];
+        };
+        const [x0, x1] = range(0), [y0, y1] = range(1);
+        const zoom = Math.max(1, Math.min(maxZoom, (stageSize * fill) / Math.max(x1 - x0, y1 - y0)));
+        const shown = stageSize / zoom;
+        const corner = (a, b) => Math.max(0, Math.min(stageSize - shown, (a + b - shown) / 2));
+        return { x: corner(x0, x1), y: corner(y0, y1), zoom };
+    }
+
     // Where the outline crosses the horizontal line at y, left to right.
     // Points between the 1st and 2nd crossing are inside, 2nd to 3rd outside, and so on.
     function crossings(contours, y) {
@@ -451,7 +466,7 @@
         }
     }
 
-    const api = { LayerSim, getLayer, LaserPath, SHAPES, ZONES: { EDGE, PART, POWDER } };
+    const api = { LayerSim, getLayer, layerView, LaserPath, SHAPES, ZONES: { EDGE, PART, POWDER } };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.GameCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);

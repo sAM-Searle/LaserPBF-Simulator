@@ -58,12 +58,18 @@ const GameConfig = {
     },
 
     visual: {
+        // Each layer is shown zoomed in on its part. Looks only: the heat model and scores don't change.
+        view: {
+            fill: 0.8,          // share of the bed's width or height that the part takes up
+            maxZoom: 1.8        // small parts stop here, so the laser spot doesn't get huge
+        },
         outline: '#3dff8b',
         missed: [255, 72, 72],
         spill: [255, 176, 32],
         overheat: [176, 110, 255],
         maxScale: 2,            // most canvas pixels per game unit; screens that show fewer get fewer
         maxTouchScale: 1.5,     // the same for phones and tablets, where 2 costs speed and looks no sharper
+        touchTrackScale: 1,     // the tracks alone; painting them is the largest cost on a phone
         // Solidified beads: grey follows how hot each spot was when it last melted
         bead: { grayMin: 14, grayMax: 222, gamma: 0.6, ripple: 4, softEdge: 0.07, poreDensity: 0.004 },
         glowSeconds: 1.1,       // how long the red glow of the solid track lingers as the metal cools (looks only, no effect on score)

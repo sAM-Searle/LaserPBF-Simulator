@@ -19,8 +19,7 @@
     position: absolute; top: 0; left: 0; padding: 4px 9px; border-radius: 5px; background: #f6f7f7; color: #17191a;
     font-size: 14px; white-space: nowrap; pointer-events: none;
 }
-#stage.finished #hint { display: none; }
-/* Small screens: shrink the bed a little so the bars don't cover the part */
-@media (max-width: 600px), (max-height: 520px) {
-    #stage.finished canvas { transform: translateY(6%) scale(.8); transition: transform .3s; }
+/* The bed shrinks a little if the bars would cover the part; game-maps.js works out how much */
+#stage.finished canvas:not(#heat) {
+    transform-origin: 0 0; transform: translate(var(--side-shift), var(--shift)) scale(var(--fit)); transition: transform .3s;
 }

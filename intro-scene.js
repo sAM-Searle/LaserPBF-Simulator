@@ -611,16 +611,16 @@
                 this.feet[i].rotation.x = p.toes?.[i] ?? 0;
             });
             this.head.rotation.set(p.headPitch, p.headYaw, p.headTilt ?? 0, 'YXZ');
-            const w = p.worry, open = p.blink ? 0.12 : 1, calmMouth = (w < 0.3 || p.tense) && p.talk === 0;
+            const w = p.worry, open = p.blink ? 0.12 : 1, worried = w >= 0.3, talking = p.talk > 0;
             const tall = mix(0.0155, 0.031, w) * open; // half the height of an open eye
             this.eyes.forEach(e => e.scale.set(0.034, tall, 0.014));
             this.irises.forEach(e => e.scale.set(mix(0.0155, 0.0145, w), Math.min(tall * 0.97, mix(0.0155, 0.0145, w)), 0.006));
             this.glints.forEach(e => e.scale.set(0.0042, 0.0042 * open, 0.002));
             this.lids.forEach(l => { l.position.y = EYE.y + tall * 0.55; l.scale.y = mix(0.75, 1.5, w) * open; });
             this.brows.forEach((b, i) => { b.position.y = EYE.y + mix(0.036, 0.062, w); b.rotation.z = (i ? -1 : 1) * mix(0.05, 0.32, w); });
-            this.lips.visible = calmMouth;
-            this.lips.scale.set(p.tense ? 0.72 : 1, p.tense ? -1 : 1, 1); // turned over, the smile becomes a tense frown
-            this.mouth.visible = !calmMouth;
+            this.lips.visible = !talking; // one mouth at a time: closed lips, or an open mouth while he talks
+            this.lips.scale.set(worried ? 0.72 : 1, worried ? -1 : 1, 1); // turned over, the smile becomes a tense frown
+            this.mouth.visible = talking;
             this.mouth.scale.set(mix(0.045, 0.027, w), mix(0.008, 0.022, w) + p.talk * 0.02, 0.012);
             this.sweat.visible = p.sweat > 0;
             this.sweat.position.y = 0.1 - (p.sweat % 1) * 0.14;
@@ -801,7 +801,6 @@
             // Waiting at the menu, nervously: hand at his chin, restless, eyes darting between the machine and the player
             if (idle > 0) {
                 const m = t - CUE.menu, breathe = Math.sin(m * 3);
-                p.tense = m > 0;
                 p.sway = (0.018 * Math.sin(m * 1.3) + 0.0025 * Math.sin(m * 21)) * idle;
                 p.hip -= 0.006 * (1 + breathe) * idle;
                 p.hands[0].lerp(v(-0.03 + p.sway, 1.375 + breathe * 0.006, 0.225), idle);
