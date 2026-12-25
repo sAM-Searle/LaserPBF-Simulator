@@ -22,7 +22,10 @@
             <div id="boardJoin" hidden><p></p><button></button></div>
             <div id="boardMain">
                 <p id="boardEmpty" role="status" hidden></p>
-                <div id="boardPlaces"><ol id="podium"></ol><ol id="boardRows" start="4"></ol></div>
+                <div id="boardPlaces">
+                    <ol id="podium" aria-hidden="true"></ol>
+                    <div id="boardList"><p id="boardCount"></p><ol id="boardRows"></ol></div>
+                </div>
                 <div id="boardPath" hidden><canvas width="600" height="600" role="img" aria-label="Laser path"></canvas><p></p></div>
             </div>
             <footer>
@@ -61,7 +64,7 @@
         const status = online ? store.status(player) : null;
         const empty = text => {
             stopPath();
-            pathBox.hidden = places.hidden = true;
+            places.hidden = true;
             $('boardEmpty').hidden = false;
             $('boardEmpty').textContent = text;
             $('boardRank').textContent = '';
@@ -71,7 +74,7 @@
         $('boardWhere').textContent = lpbfProfile.brief ? 'This browser blocks saving, so scores and laser paths are lost when you close the page.'
             : !online ? 'Scores and laser paths are saved in this browser only.'
             : !everyone ? 'These scores and laser paths are saved in this browser.'
-            : status === 'joined' ? 'Your username, character and best scores are shared.' : 'Your own scores are not shared.';
+            : status === 'joined' ? 'Your scores are shared.' : 'Your own scores are not shared.';
         $('boardJoin').hidden = !everyone || status === 'joined';
         $('boardJoin').querySelector('p').textContent = status ? 'This username is taken on the shared leaderboard.'
             : 'Your scores are not here yet.';
@@ -99,45 +102,46 @@
         const rank = board.findIndex(isMine) + 1;
         $('boardRank').textContent = rank ? `, number ${rank} here` : '';
         stopPath();
-        pathBox.hidden = !board.some(row => row.id); // only rows with a path in this browser have one
         $('boardEmpty').hidden = board.length > 0;
         $('boardEmpty').textContent = 'No scores yet. Finish a layer and it appears here.';
         places.hidden = !board.length;
         places.scrollTop = 0;
 
-        // One player: a button that shows their path, or plain text where there is none
         const cell = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
-        const place = (row, className, ...cells) => {
-            const line = cell(row.id ? 'button' : 'div', '', isMine(row) ? `${className} mine` : className);
-            line.append(...cells);
-            if (row.id) {
-                line.setAttribute('aria-pressed', 'false');
-                line.addEventListener('click', () => showPath(row, line));
-            }
-            const li = document.createElement('li');
-            li.append(line);
-            return li;
-        };
-        const drawing = (tag, svg, className) => {
-            const box = cell(tag, '', className);
+        const drawing = (svg, className) => {
+            const box = cell('span', '', className);
             box.innerHTML = svg;
             return box;
         };
-        const detail = row => (layer === null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : `${row.seconds.toFixed(1)} s`);
         const avatarOf = row => row.avatar ?? defaultAvatar(row.player);
 
-        // The best three stand on the podium as whole characters, everyone else follows in the list
+        // The best three stand on a podium as whole characters
         podium.replaceChildren(...board.slice(0, 3).map((row, i) => {
-            const li = place(row, 'step',
-                drawing('span', characterSvg(avatarOf(row), ['cheer', 'wave', 'stand'][i]), 'figure'),
-                cell('span', i + 1, 'block'), cell('span', row.player, 'who'), cell('b', row.overall), cell('small', detail(row)));
-            li.className = `place${i + 1}`;
+            const li = cell('li', '', `place${i + 1}${isMine(row) ? ' mine' : ''}`);
+            li.append(drawing(characterSvg(avatarOf(row), ['cheer', 'wave', 'stand'][i]), 'figure'),
+                cell('span', i + 1, 'block'), cell('span', row.player, 'who'), cell('b', row.overall));
             return li;
         }));
-        rows.replaceChildren(...board.slice(3).map((row, i) => place(row, 'boardRow',
-            cell('span', i + 4), drawing('span', avatarSvg(avatarOf(row)), ''), cell('span', row.player), cell('span', detail(row)), cell('b', row.overall))));
-        const first = places.querySelector('button.mine') ?? places.querySelector('button');
-        first?.click();
+
+        // The list has everyone, the best three too. A row with a path in this browser opens to show it.
+        const count = `${board.length} ${board.length === 1 ? 'player' : 'players'}`;
+        $('boardCount').textContent = !everyone ? 'Scores in this browser' : board.length >= 100 ? 'The best 100 players' : `${count} on the leaderboard`;
+        rows.replaceChildren(...board.map((row, i) => {
+            const li = cell('li', '', isMine(row) ? 'mine' : ''), line = cell(row.id ? 'button' : 'div', '', 'boardRow'), who = cell('span', '', 'who');
+            const detail = layer === null ? `${row.layers} ${row.layers === 1 ? 'layer' : 'layers'}` : `${row.seconds.toFixed(1)} s`;
+            who.append(cell('span', row.player), cell('small', detail));
+            if (row.id) {
+                who.lastChild.append(', ', cell('u', 'laser path'));
+                line.setAttribute('aria-expanded', 'false');
+                line.addEventListener('click', () => showPath(row, line));
+            }
+            line.append(cell('span', i + 1), drawing(avatarSvg(avatarOf(row)), ''), who, cell('b', row.overall));
+            li.append(line);
+            return li;
+        }));
+        // Where the list scrolls by itself, start at the player's own place
+        const list = $('boardList');
+        list.scrollTop = rank > 3 ? rows.children[rank - 1].offsetTop - list.clientHeight / 2 : 0;
     }
 
     // ---- Saved path ----
@@ -149,9 +153,14 @@
 
     async function showPath(row, line) {
         stopPath();
-        const mine = asked;
-        for (const other of places.querySelectorAll('[aria-pressed=true]')) other.setAttribute('aria-pressed', 'false');
-        line.setAttribute('aria-pressed', 'true');
+        const mine = asked, close = line.getAttribute('aria-expanded') === 'true';
+        for (const other of rows.querySelectorAll('[aria-expanded=true]')) other.setAttribute('aria-expanded', 'false');
+        pathBox.hidden = close;
+        if (close) return;
+        line.setAttribute('aria-expanded', 'true');
+        line.after(pathBox);
+        pathNote.textContent = '';
+        pathBox.scrollIntoView({ block: 'nearest' });
         const run = await store.path(row.id);
         if (mine !== asked) return;
         const ctx = pathCanvas.getContext('2d');

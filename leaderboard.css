@@ -17,65 +17,66 @@
     font: inherit; flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border-radius: 8px;
     border: 2px solid var(--ink); background: var(--panel); color: var(--ink);
 }
-#boardMain { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
+#boardMain { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 12px 16px; }
 #boardPlaces { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#boardCount { margin: 0; padding: 0 10px 4px; font-size: 14px; color: var(--muted); }
+#boardList { position: relative; }
 #boardRows { margin: 0; padding: 0; list-style: none; }
+#boardEmpty { margin: 0; color: var(--muted); }
 
 /* The best three as whole characters on a podium, second place on the left */
 #podium {
-    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 0 6px; margin: 0 0 8px; padding: 10px 10px 8px;
-    list-style: none; border-radius: 12px; background: #1d5a55; color: #fff; --figure: clamp(104px, 21dvh, 190px);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 6px; margin: 0 0 12px; padding: 10px 10px 8px;
+    list-style: none; border-radius: 12px; background: #1d5a55; color: #fff; --figure: clamp(104px, 21dvh, 190px); --top: 58px;
 }
-#podium li { grid-row: 1; }
-#podium .place1 { grid-column: 2; }
-#podium .place2 { grid-column: 1; }
-#podium .place3 { grid-column: 3; }
-#board #podium .step {
-    display: grid; justify-items: center; width: 100%; min-height: 0; padding: 0 0 4px; border: 0; border-radius: 10px;
-    background: none; color: inherit; font-weight: 400; line-height: 1.25; text-align: center;
-}
-#board #podium .step[aria-pressed=true] { background: rgb(255 255 255 / .16); }
-#podium .step:focus-visible { outline-color: #fff; outline-offset: -3px; }
+#podium li { grid-row: 1; display: grid; grid-template-rows: calc(var(--figure) + var(--top)) auto auto; justify-items: center; align-content: start; text-align: center; line-height: 1.2; }
+#podium .place1 { grid-column: 2; --step: var(--top); }
+#podium .place2 { grid-column: 1; --step: calc(var(--top) * .74); }
+#podium .place3 { grid-column: 3; --step: calc(var(--top) * .54); }
+#podium .figure, #podium .block { grid-area: 1 / 1; align-self: end; }
+#podium .figure { margin-bottom: var(--step); }
 #podium .character { display: block; height: var(--figure); max-width: 100%; }
 #podium .place1 .figure { animation: cheer .45s ease-in-out 3; }
 @keyframes cheer { 50% { transform: translateY(-9px); } }
 #podium .block {
-    display: grid; place-items: center; width: 100%; height: var(--step); margin-bottom: 6px; border-radius: 5px 5px 0 0;
-    background: #c3c9ca; color: #17191a; font-size: 24px; line-height: 1; font-weight: 700;
+    display: grid; place-items: center; width: 100%; height: var(--step); border-radius: 5px 5px 0 0;
+    background: #c3c9ca; color: #17191a; font-size: calc(var(--top) * .3 + 7px); line-height: 1; font-weight: 700;
 }
-#podium .place1 { --step: 58px; }
-#podium .place2 { --step: 42px; }
-#podium .place3 { --step: 30px; }
 #podium .place1 .block { background: #ffd21f; }
-#podium .who { width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+#podium .who { width: 100%; padding: 6px 2px 2px; font-size: 15px; overflow-wrap: anywhere; text-wrap: balance; }
 #podium .mine .who { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 #podium b { font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; }
-#podium small { font-size: 13px; color: #d5e6e3; }
 @media (prefers-reduced-motion: reduce) { #podium .figure { animation: none !important; } }
+
+/* Everyone, one row each. Long names go on to a second line. */
 #boardRows .boardRow {
-    display: grid; grid-template-columns: 1.6em 40px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; min-height: 44px;
-    padding: 4px 10px; border: 0; border-radius: 6px; background: none; font-weight: 400; text-align: left; font-variant-numeric: tabular-nums;
+    display: grid; grid-template-columns: 1.7em 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 52px;
+    padding: 5px 10px; border: 0; border-radius: 6px; background: none; font-weight: 400; text-align: left; font-variant-numeric: tabular-nums;
 }
-#boardRows .boardRow > :nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#boardRows .boardRow > :nth-child(4) { color: var(--muted); font-size: 14px; }
-#boardRows .boardRow > b { text-align: right; }
-#boardRows .mine > :nth-child(3) { font-weight: 700; }
-#boardRows [aria-pressed=true] { background: var(--track); }
-#boardRows [aria-pressed=true] > :nth-child(4) { color: inherit; }
+#boardRows li + li { border-top: 1px solid var(--track); }
+#boardRows .boardRow > :first-child { text-align: right; }
+#boardRows .who { display: grid; line-height: 1.2; overflow-wrap: anywhere; }
+#boardRows small { font-size: 14px; color: var(--muted); }
+#boardRows u { text-underline-offset: 2px; }
+#boardRows b { font-size: 20px; }
+#boardRows .mine { border-radius: 6px; background: var(--track); }
+#boardRows .mine .who > span { font-weight: 700; }
+#boardRows .mine small { color: inherit; }
 #boardRows button:focus-visible { outline-offset: -3px; }
-#boardEmpty { margin: 0; color: var(--muted); }
-#boardPath { display: grid; justify-items: center; align-content: start; gap: 6px; }
-#boardPath canvas { width: min(100%, 22dvh); aspect-ratio: 1; border-radius: 10px; background: #1a1a1a; }
-#boardPath p { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
+#boardPath { display: grid; justify-items: center; gap: 6px; padding: 4px 10px 10px; }
+#boardPath canvas { width: min(100%, 300px, 50dvh); aspect-ratio: 1; border-radius: 10px; background: #1a1a1a; }
+#boardPath p { min-height: 1.4em; margin: 0; font-size: 14px; text-align: center; }
+#boardPath[hidden], #boardPlaces[hidden] { display: none; }
 #board footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 16px 14px; font-size: 14px; border-top: 1px solid var(--track); }
 #board footer p { flex: 1 0 100%; margin: 0; }
 #board footer button { min-height: 44px; padding: 0 4px; border: 0; font-weight: 400; text-decoration: underline; text-underline-offset: 3px; }
+/* Wide screens: podium on the left, the whole list on the right */
 @media (min-width: 700px), (min-aspect-ratio: 11/10) {
-    #board { height: min(100dvh - 24px, 620px); }
+    #board { height: min(100dvh - 24px, 640px); }
     #board footer p { flex: 1 1 16em; }
-    #boardMain { flex-direction: row; gap: 20px; }
-    #boardPath { flex: 0 0 min(46%, 100dvh - 280px); }
-    #boardPath canvas { width: 100%; }
+    #boardPlaces { display: grid; grid-template-columns: minmax(0, 47fr) minmax(0, 53fr); gap: 20px; overflow: hidden; }
+    #podium { align-self: start; margin: 0; max-height: 100%; }
+    #boardList { overflow-y: auto; overscroll-behavior: contain; }
 }
 /* A phone held sideways */
 @media (max-height: 520px) and (min-aspect-ratio: 11/10) {
@@ -85,24 +86,15 @@
     #boardPick { flex: 1; min-width: 0; order: 1; }
     #boardClose { order: 2; }
     #boardMain { padding: 8px 12px; }
-    #boardPath { flex-basis: calc(100dvh - 180px); }
-    #boardPath p { display: none; }
-    #podium { --figure: 104px; padding-top: 6px; }
-    #podium .place1 { --step: 34px; }
-    #podium .place2 { --step: 26px; }
-    #podium .place3 { --step: 20px; }
-    #podium .block { font-size: 18px; }
+    #boardPlaces { grid-template-columns: minmax(0, 40fr) minmax(0, 60fr); gap: 12px; }
+    #podium { --figure: clamp(80px, 100dvh - 215px, 150px); --top: 36px; padding: 6px; }
+    #podium :is(.who, b) { display: none; } /* they are in the list beside it */
     #board footer { flex-wrap: nowrap; padding: 2px 12px; font-size: 13px; }
 }
-/* A small phone held upright: everyone on the podium stays in view above the path */
-@media (max-height: 700px) and (max-aspect-ratio: 11/10) {
-    #podium { --figure: 92px; padding-top: 6px; }
-    #podium .place1 { --step: 34px; }
-    #podium .place2 { --step: 26px; }
-    #podium .place3 { --step: 20px; }
-    #podium .block { font-size: 18px; }
-    #boardMain { padding-block: 8px; gap: 8px; }
-    #boardPath canvas { width: 104px; }
+/* A phone held upright: a smaller podium leaves room for the list */
+@media (max-aspect-ratio: 11/10) and (max-width: 699px) {
+    #podium { --figure: clamp(76px, 15dvh, 130px); --top: 34px; padding-top: 6px; }
+    #boardMain { padding-block: 10px 0; }
     #board footer { padding-block: 6px; }
 }
 
