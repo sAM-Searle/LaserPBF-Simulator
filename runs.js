@@ -412,6 +412,7 @@
         // Everyone's { layers, rows } for one layer or for all of them (null). `mine` marks the
         // player's own row, with the id of its path if that is in this browser. Throws without connection.
         async everyone(layer, player) {
+            await this.queue; // a score that is on its way counts too
             const old = this.kept.get(layer);
             if (!old || Date.now() - old.at > FRESH) {
                 const asked = this._fetch(`${this.url}?rules=${this.rules}&layer=${layer ?? 'all'}`);

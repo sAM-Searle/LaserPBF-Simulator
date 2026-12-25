@@ -1,4 +1,5 @@
-// The player's own screen: make a username and avatar, switch players, and take progress along.
+// The player's own screen: choose a username and character, which also puts the player on the
+// shared leaderboard, and take progress along to another device.
 // menu.js puts #playerChip in the menu and calls `lpbfProfile.create()` before Challenge mode.
 {
     // ---- Shared leaderboard ----
@@ -65,29 +66,37 @@
     }
 
     // ---- Username and avatar ----
-    // `how` is 'edit' for the current player (a guest gets a profile this way) or 'add' for someone new
-    function editor(how, done) {
-        const now = players.current, isNew = how === 'add' || now.guest;
+    // A name to start with, so that one tap is enough
+    function suggestion() {
+        for (;;) {
+            const name = GameRuns.callSign();
+            if (!players.problem(name)) return name;
+        }
+    }
+
+    // For the current player. A guest becomes a player this way, and joins the shared leaderboard.
+    function editor(done) {
+        const now = players.current, isNew = now.guest, joins = online && isNew;
         let avatar = isNew ? randomAvatar() : now.avatar;
-        show(isNew ? 'Create your player' : 'Change your player', `
+        show(joins ? 'Join the leaderboard' : isNew ? 'Create your player' : 'Edit your player', `
             <form id="editor" novalidate>
                 <div id="editorTop">
                     <div id="editorAvatar"></div>
                     <div>
                         <label for="username">Username</label>
                         <input id="username" maxlength="24" autocomplete="off" autocapitalize="words" spellcheck="false" aria-describedby="usernameNote">
-                        <p id="usernameNote">Other players may see this name on the leaderboard, so don't use your real name.</p>
+                        <p id="usernameNote">${online ? 'Everyone can see this name' : 'Other players may see this name on the leaderboard'}, so don't use your real name.</p>
                     </div>
                 </div>
-                ${online && !store.status(isNew ? '' : now.name) ? `
-                    <label id="shareLabel"><input type="checkbox" id="share"><span>Put my username, character and scores on the shared leaderboard. I'm 13 or older.</span></label>${NOTICE}` : ''}
-                <div id="editorButtons"><button type="button" id="shuffle">Surprise me</button><button class="main">${isNew ? 'Create player' : 'Save'}</button></div>
+                <div id="editorButtons"><button type="button" id="shuffle">Surprise me</button><button class="main">${joins ? 'Join' : isNew ? 'Create player' : 'Save'}</button></div>
+                ${joins ? `<p id="joinNote">When you join, your username, character and best scores are stored online for everyone to see. You have to be 13 or older.</p>${NOTICE}` : ''}
+                ${isNew ? '<button type="button" id="haveOne" class="quiet">I already have a player on another device</button>' : ''}
                 ${FEATURES.map((f, i) => `<fieldset data-feature="${i}"><legend>${f.name}</legend>
                     ${(f.colours ?? f.options).map((option, n) => `<button type="button" data-n="${n}" ${f.colours
                         ? `class="swatch" style="--c:${option}" aria-label="${f.name} ${n + 1}"` : `aria-label="${option}" title="${option}"`}></button>`).join('')}</fieldset>`).join('')}
             </form>`);
         const input = $('username'), note = $('usernameNote'), advice = note.textContent;
-        input.value = isNew ? '' : now.name;
+        input.value = isNew ? suggestion() : now.name;
 
         const having = (feature, n) => avatar.slice(0, feature) + n + avatar.slice(feature + 1);
         function draw() {
@@ -108,7 +117,17 @@
         };
         if (online && !isNew && store.status(now.name) === 'refused') warn('This name is taken on the shared leaderboard.');
         input.addEventListener('input', () => warn(null));
-        $('shuffle').addEventListener('click', () => { avatar = randomAvatar(); draw(); });
+        let typed = !isNew; // a name the player typed stays
+        input.addEventListener('input', () => { typed = true; });
+        $('shuffle').addEventListener('click', () => {
+            avatar = randomAvatar();
+            if (!typed) input.value = suggestion();
+            draw();
+        });
+        $('haveOne')?.addEventListener('click', () => {
+            home();
+            $('loadForm').scrollIntoView();
+        });
         $('editor').addEventListener('click', e => {
             const button = e.target.closest('[data-n]');
             if (!button) return;
@@ -123,11 +142,11 @@
                 input.focus();
                 return;
             }
-            const share = Boolean($('share')?.checked), button = $('editor').querySelector('.main'), label = button.textContent;
-            if (share || (online && !isNew && store.status(now.name))) {
+            const button = $('editor').querySelector('.main'), label = button.textContent;
+            if (joins || (online && store.status(now.name))) {
                 button.disabled = true;
                 button.textContent = 'Checking the name…';
-                const free = await store.isFree(GamePlayers.tidyName(input.value), isNew ? '' : now.name);
+                const free = await store.isFree(GamePlayers.tidyName(input.value), now.name);
                 if (!input.isConnected || !dialog.open) return; // closed in the meantime
                 button.disabled = false;
                 button.textContent = label;
@@ -138,22 +157,21 @@
                 }
             }
             try {
-                if (how === 'add') players.add(input.value, avatar);
-                else await players.edit(input.value, avatar);
-                if (share) store.join(players.current);
+                await players.edit(input.value, avatar);
+                if (joins) store.join(players.current);
             } catch {
                 return warn('This could not be saved: the browser storage is full.');
             }
-            changed(how === 'add');
+            changed(false);
             done();
         });
-        if (matchMedia('(pointer: fine)').matches) input.focus(); // on a phone the keyboard would cover the avatar
+        if (matchMedia('(pointer: fine)').matches) input.select(); // on a phone the keyboard would cover the avatar
     }
 
     // ---- Joining and leaving the shared leaderboard ----
     function join() {
         const now = players.current;
-        if (now.guest) return editor('edit', () => dialog.close());
+        if (now.guest) return editor(() => dialog.close());
         show('Join the shared leaderboard', `
             <div id="profileMe"></div>
             <p>Everyone who plays can then see your username, your character and your best scores, including the ones you already have.</p>
@@ -168,7 +186,7 @@
             await store.join(now);
             changed(false);
             if (!dialog.open || !$('joinNow')) return;
-            if (store.status(now.name) === 'refused') editor('edit', () => dialog.close());
+            if (store.status(now.name) === 'refused') editor(() => dialog.close());
             else dialog.close();
         });
     }
@@ -220,9 +238,7 @@
                 <input type="file" id="filePicker" accept=".json,application/json" hidden>
             </form>
             <p id="profileNote" role="status"></p>
-            <h3>Players on this device</h3>
             <div id="profileOthers"></div>
-            <button id="newPlayer">New player</button>
             <button id="removePlayer" class="quiet">Delete this player</button>`);
         const say = (text, wrong = false) => {
             $('profileNote').textContent = text;
@@ -232,9 +248,9 @@
 
         const me = $('profileMe');
         me.innerHTML = avatarSvg(now.avatar);
-        const edit = element('button', now.guest ? 'Create your player' : 'Change');
+        const edit = element('button', now.guest ? 'Choose your player' : 'Edit');
         me.append(element('b', now.guest ? 'Guest' : now.name), edit);
-        edit.addEventListener('click', () => editor('edit', home));
+        edit.addEventListener('click', () => editor(home));
 
         if (online) sharing(say);
 
@@ -272,6 +288,8 @@
             if (file) load(file.size > 2e7 ? '{' : await file.text());
         });
 
+        // One player per device. Only those saved in this browser before, or loaded from a save, show up.
+        if (others.length) $('profileOthers').append(element('h3', 'Also saved in this browser'));
         $('profileOthers').append(...others.map(other => {
             const button = playerButton(other);
             button.addEventListener('click', () => {
@@ -281,7 +299,6 @@
             });
             return button;
         }));
-        $('newPlayer').addEventListener('click', () => editor('add', home));
 
         // Deleting asks for a second press
         const remove = $('removePlayer');
@@ -328,12 +345,12 @@
     window.lpbfProfile = {
         players,
         brief: Boolean(storage.brief),
-        open: () => home(),
+        open: () => (players.current.guest ? editor(() => dialog.close()) : home()),
         join,
         offline: OFFLINE,
-        // Make a profile first, then go on. Closing the screen cancels.
+        // Choose a player first, then go on. Closing the screen cancels.
         create(then) {
-            editor('edit', () => { dialog.close(); then(); });
+            editor(() => { dialog.close(); then(); });
         }
     };
 }

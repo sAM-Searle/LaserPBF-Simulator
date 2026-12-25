@@ -53,7 +53,7 @@
     front.insertAdjacentHTML('beforeend', `
         <canvas aria-hidden="true"></canvas>
         <div id="bubble" role="status" hidden></div>
-        <div id="introBar" hidden><span>${touch ? 'Tap' : 'Click'} for the next scene</span><button id="skip">Skip intro</button></div>
+        <div id="introBar" hidden><span>${touch ? 'Tap' : 'Click'} for the next scene</span>${lpbfSound.buttons()}<button id="skip">Skip intro</button></div>
         <nav id="menu" aria-label="Main menu" hidden>
             <h2>LPBF Simulator</h2>
             <div id="challengeBox" class="mode">
@@ -63,6 +63,7 @@
             <button id="openCampaign" class="mode">Campaign<small id="campaignLabel"></small></button>
             <button id="openHelp">Help</button>
             <button id="openSettings">Settings</button>
+            <div id="menuSounds">${lpbfSound.buttons()}</div>
         </nav>
         <div id="playerBar" hidden>
             <button id="playerChip"></button>
@@ -72,6 +73,7 @@
             <header><button id="back">Back</button><h2 id="sheetTitle"></h2></header>
             <div id="sheetBody" tabindex="-1"></div>
         </section>`);
+    lpbfSound.label();
 
     let scene = null;
     try {
@@ -319,7 +321,10 @@
             <h3>Sparks and flying powder</h3>
             <p>Sparks are droplets thrown out of the melt pool, and the grey grains are powder dragged along by the gas. Both drift up the screen with the gas flow, as in a real chamber, where argon or nitrogen blows the smoke away from the laser. Here they are only for looks and don't change your score.</p>
             <h3>What is simplified</h3>
-            <p>Temperatures are relative to the melting point rather than in degrees, and the sizes and speeds are tuned for fun. The game doesn't simulate the flow of liquid metal, warping, or the layers underneath.</p>`);
+            <p>Temperatures are relative to the melting point rather than in degrees, and the sizes and speeds are tuned for fun. The game doesn't simulate the flow of liquid metal, warping, or the layers underneath.</p>
+
+            <h3 class="part">Music and sounds</h3>
+            <p>Music: “Surreptitious” by <a href="https://github.com/tannerhelland/free-music">Tanner Helland</a>, with the volume evened out, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The gasp is from <a href="https://github.com/Leonxlnx/earshot">earshot</a> by Leon Lin (MIT license). The other sounds are in the public domain, by unfa (laser), Kenney (footsteps), imagery2 (siren) and Wyzowl (phone).</p>`);
     }
 
     // ---- Buttons and keys ----

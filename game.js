@@ -558,6 +558,7 @@
         laserOff();
         laser.path.clear();
         game.state = 'result';
+        lpbfSound.laser(false);
         game.lastResult = game.sim.score();
         maps.show(game.sim, game.lastResult, view);
         showResult(game.lastResult);
@@ -629,6 +630,7 @@
         if (game.state !== 'result') {
             const at = firing && toBed(laser.pos);
             const temp = firing ? game.sim.poolTemperature(at.x, at.y, game.laser) : 0;
+            lpbfSound.laser(firing, temp / overheatTemp);
             updateWarning(firing, temp, dt);
             updateEruption(temp >= overheatTemp, dt);
             // Ten times a second is plenty for numbers, and page updates are costly on phones

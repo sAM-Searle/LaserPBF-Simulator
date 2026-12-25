@@ -273,13 +273,6 @@
             await this.store.rename(before, name, avatar);
         }
 
-        // Someone else, starting from nothing
-        add(name, avatar) {
-            this._stash();
-            this._write({ ...this._profiles(), [tidyName(name)]: { avatar, progress: cleanProgress(null) } });
-            this.use(tidyName(name), false);
-        }
-
         use(name, stash = true) {
             if (stash) this._stash();
             this._become(name);

@@ -55,8 +55,8 @@ const run = (id, layer, overall) => ({
     assert.deepStrictEqual((await pc.store.board(0)).map(r => [r.player, r.avatar]), [['Ana', '1111111']]);
     assert(pc.problem('ANA') && !pc.problem('ANA', 'Ana') && !pc.problem('Bo B'));
 
-    // A second player starts empty, and both find their own progress again
-    pc.add('Bobby', '2222222');
+    // Another player's save starts from its own progress, and both find their own progress again
+    await pc.load(JSON.stringify({ kind: 'lpbf-player', name: 'Bobby', avatar: '2222222' }));
     assert.strictEqual(pc.progress.get().campaign, 0);
     pc.progress.set({ campaign: 1, best: { 0: 60 }, stars: { 0: 1 } });
     assert.deepStrictEqual(pc.others, [{ name: 'Ana', avatar: '1111111' }]);

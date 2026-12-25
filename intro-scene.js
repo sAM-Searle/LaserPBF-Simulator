@@ -15,6 +15,11 @@
         { from: 16.7, to: 18.2, at: 'phone', text: 'Bzzzt!' },
         { from: 24.0, to: 26.7, at: 'head', text: "Uh-oh, that's not good." }
     ];
+    // Sounds, by their names in sounds.js. The footsteps follow his feet instead.
+    const SOUNDS = [
+        { at: CUE.expired, name: 'siren' }, { at: CUE.talk2 + 0.1, name: 'gasp' },
+        { at: CUE.phone + 0.2, name: 'phone' }, { at: CUE.talk3 + 0.1, name: 'gasp' }
+    ];
     // Christmas extra: a Santa hat, and a greeting on the menu. Set to false to take both away.
     const CHRISTMAS = true;
     const GREETING = 'Merry Christmas! Friends of the yellow stairs! Hope this little game helps you explain what you do all day to your family, or pass the time if they start talking politics.\n-Much love, Sam';
@@ -814,6 +819,7 @@
             p.lean = mix(0.1, 0.1, up) + 0.35 * between(t, CUE.stand, CUE.stand + 0.8, 0.4) - 0.07 * settle;
             const stride = 0.58, gait = clamp01(walked / 0.35) * clamp01((this.pathLength - walked) / 0.35);
             const cycle = walked / (2 * stride);
+            p.steps = Math.floor(cycle * 2); // how often a foot has come down
             p.hip = mix(0.55, 0.875, up) - gait * (0.035 + 0.02 * Math.cos(cycle * 4 * Math.PI));
             p.feet = [0, 0.5].map((shift, i) => {
                 const side = i ? 1 : -1, c = (cycle + shift) % 1;
@@ -895,6 +901,7 @@
         _stage(t) {
             const pose = this._pose(t), man = this.man;
             man.apply(pose);
+            this.steps = pose.steps ?? 0;
             const reading = t >= CUE.message && t < CUE.talk3; // the camera sits where his head is
             man.head.visible = !reading;
             // The monitor is seen through his eyes, or from further back on a narrow screen
@@ -983,10 +990,13 @@
         }
 
         advance(dt) {
+            const before = this.t, steps = this.steps, playing = this.state === 'intro';
             this.t += dt;
+            if (playing) for (const { at, name } of SOUNDS) if (before < at && at <= this.t) lpbfSound.play(name);
             if (this.state === 'intro' && this.t >= CUE.menu) this.state = 'menu';
             if (this.state === 'launch') this.launched = Math.min(1, this.launched + dt / (this.calm ? 0.05 : 1));
             this.render();
+            if (playing && this.steps === steps + 1) lpbfSound.play('steps', 0.93 + Math.random() * 0.14);
             if (this.state === 'launch' && this.launched >= 1) {
                 this.stop();
                 this.onLaunched();
@@ -1001,10 +1011,10 @@
         stop() { this.state = 'off'; cancelAnimationFrame(this._request); }
 
         play() { this.launched = 0; this.t = 0; this.state = 'intro'; this.start(); }
-        showMenu() { this.launched = 0; this.t = Math.max(this.t, CUE.menu); this.state = 'menu'; this.start(); }
+        showMenu() { lpbfSound.hush(); this.launched = 0; this.t = Math.max(this.t, CUE.menu); this.state = 'menu'; this.start(); }
         next() {
             const beat = BEATS.find(b => b > this.t + 0.05);
-            if (this.state === 'intro' && beat) this.t = beat;
+            if (this.state === 'intro' && beat) { this.t = beat; lpbfSound.hush(); }
         }
         launch(done) { this.onLaunched = done; this.state = 'launch'; }
     }

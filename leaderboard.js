@@ -27,7 +27,7 @@
             </div>
             <footer>
                 <p>You are <b id="boardPlayer"></b><span id="boardRank"></span>. <span id="boardWhere"></span></p>
-                <button id="boardProfile">Change player</button>
+                <button id="boardProfile">Edit player</button>
                 <button id="boardForget">Delete my scores</button>
             </footer>
         </dialog>`);
@@ -57,7 +57,7 @@
     async function open(layer = null) {
         if (!dialog.open) dialog.showModal();
         const mine = ++request;
-        const { name: player, guest } = players.current, everyone = who === 'everyone';
+        const { name: player } = players.current, everyone = who === 'everyone';
         const status = online ? store.status(player) : null;
         const empty = text => {
             stopPath();
@@ -74,8 +74,8 @@
             : status === 'joined' ? 'Your username, character and best scores are shared.' : 'Your own scores are not shared.';
         $('boardJoin').hidden = !everyone || status === 'joined';
         $('boardJoin').querySelector('p').textContent = status ? 'This username is taken on the shared leaderboard.'
-            : guest ? 'Create a player to join.' : 'You are not on this leaderboard yet.';
-        $('boardJoin').querySelector('button').textContent = status ? 'Change username' : guest ? 'Create player' : 'Join';
+            : 'Your scores are not here yet.';
+        $('boardJoin').querySelector('button').textContent = status ? 'Change username' : 'Join';
 
         let layers, board;
         try {
