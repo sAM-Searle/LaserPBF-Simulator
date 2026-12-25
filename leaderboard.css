@@ -1,4 +1,4 @@
-/* Leaderboard and saved paths. Colours come from index.html. */
+/* Leaderboard and saved paths. Colours come from game.html. */
 #boardButton {
     display: block; min-height: 0; margin: -6px -10px -10px; padding: 6px 10px 10px; border: 0;
     font-size: 14px; font-weight: 400; text-align: left; text-decoration: underline; text-underline-offset: 3px;
@@ -12,14 +12,48 @@
 #board header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 14px 16px 0; }
 #board h2 { flex: 1; margin: 0; font-size: 24px; line-height: 1.1; }
 #board button { flex: none; }
+#boardPick { flex: 1 0 100%; display: flex; gap: 10px; }
 #board select {
-    font: inherit; flex: 1 0 100%; min-height: 44px; padding: 0 10px; border-radius: 8px;
+    font: inherit; flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; border-radius: 8px;
     border: 2px solid var(--ink); background: var(--panel); color: var(--ink);
 }
 #boardMain { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; padding: 12px 16px; }
-#boardRows { flex: 1; min-height: 0; margin: 0; padding: 0; list-style: none; overflow-y: auto; overscroll-behavior: contain; }
+#boardPlaces { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#boardRows { margin: 0; padding: 0; list-style: none; }
+
+/* The best three as whole characters on a podium, second place on the left */
+#podium {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 0 6px; margin: 0 0 8px; padding: 10px 10px 8px;
+    list-style: none; border-radius: 12px; background: #1d5a55; color: #fff; --figure: clamp(104px, 21dvh, 190px);
+}
+#podium li { grid-row: 1; }
+#podium .place1 { grid-column: 2; }
+#podium .place2 { grid-column: 1; }
+#podium .place3 { grid-column: 3; }
+#board #podium .step {
+    display: grid; justify-items: center; width: 100%; min-height: 0; padding: 0 0 4px; border: 0; border-radius: 10px;
+    background: none; color: inherit; font-weight: 400; line-height: 1.25; text-align: center;
+}
+#board #podium .step[aria-pressed=true] { background: rgb(255 255 255 / .16); }
+#podium .step:focus-visible { outline-color: #fff; outline-offset: -3px; }
+#podium .character { display: block; height: var(--figure); max-width: 100%; }
+#podium .place1 .figure { animation: cheer .45s ease-in-out 3; }
+@keyframes cheer { 50% { transform: translateY(-9px); } }
+#podium .block {
+    display: grid; place-items: center; width: 100%; height: var(--step); margin-bottom: 6px; border-radius: 5px 5px 0 0;
+    background: #c3c9ca; color: #17191a; font-size: 24px; line-height: 1; font-weight: 700;
+}
+#podium .place1 { --step: 58px; }
+#podium .place2 { --step: 42px; }
+#podium .place3 { --step: 30px; }
+#podium .place1 .block { background: #ffd21f; }
+#podium .who { width: 100%; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+#podium .mine .who { font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+#podium b { font-size: 22px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+#podium small { font-size: 13px; color: #d5e6e3; }
+@media (prefers-reduced-motion: reduce) { #podium .figure { animation: none !important; } }
 #boardRows .boardRow {
-    display: grid; grid-template-columns: 1.6em 32px minmax(0, 1fr) auto 2em; gap: 8px; align-items: center; width: 100%; min-height: 44px;
+    display: grid; grid-template-columns: 1.6em 40px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; min-height: 44px;
     padding: 4px 10px; border: 0; border-radius: 6px; background: none; font-weight: 400; text-align: left; font-variant-numeric: tabular-nums;
 }
 #boardRows .boardRow > :nth-child(3) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -31,7 +65,7 @@
 #boardRows button:focus-visible { outline-offset: -3px; }
 #boardEmpty { margin: 0; color: var(--muted); }
 #boardPath { display: grid; justify-items: center; align-content: start; gap: 6px; }
-#boardPath canvas { width: min(100%, 27dvh); aspect-ratio: 1; border-radius: 10px; background: #1a1a1a; }
+#boardPath canvas { width: min(100%, 22dvh); aspect-ratio: 1; border-radius: 10px; background: #1a1a1a; }
 #boardPath p { min-height: 1.4em; margin: 0; font-size: 14px; color: var(--muted); text-align: center; }
 #board footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 16px 14px; font-size: 14px; border-top: 1px solid var(--track); }
 #board footer p { flex: 1 0 100%; margin: 0; }
@@ -48,10 +82,37 @@
     #board { height: calc(100dvh - 12px); }
     #board header { padding: 8px 12px 0; }
     #board h2 { flex: none; font-size: 20px; }
-    #board select { flex: 1; order: 1; }
+    #boardPick { flex: 1; min-width: 0; order: 1; }
     #boardClose { order: 2; }
     #boardMain { padding: 8px 12px; }
     #boardPath { flex-basis: calc(100dvh - 180px); }
     #boardPath p { display: none; }
+    #podium { --figure: 104px; padding-top: 6px; }
+    #podium .place1 { --step: 34px; }
+    #podium .place2 { --step: 26px; }
+    #podium .place3 { --step: 20px; }
+    #podium .block { font-size: 18px; }
     #board footer { flex-wrap: nowrap; padding: 2px 12px; font-size: 13px; }
 }
+/* A small phone held upright: everyone on the podium stays in view above the path */
+@media (max-height: 700px) and (max-aspect-ratio: 11/10) {
+    #podium { --figure: 92px; padding-top: 6px; }
+    #podium .place1 { --step: 34px; }
+    #podium .place2 { --step: 26px; }
+    #podium .place3 { --step: 20px; }
+    #podium .block { font-size: 18px; }
+    #boardMain { padding-block: 8px; gap: 8px; }
+    #boardPath canvas { width: 104px; }
+    #board footer { padding-block: 6px; }
+}
+
+/* Everyone's scores or the ones in this browser */
+#boardWho { flex: none; display: flex; }
+#board #boardWho button { min-height: 44px; padding: 0 12px; border-radius: 8px 0 0 8px; }
+#board #boardWho button + button { border-left: 0; border-radius: 0 8px 8px 0; }
+#board #boardWho [aria-pressed=true] { background: var(--ink); color: var(--panel); }
+#boardJoin:not([hidden]) { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 6px 6px 6px 14px; border-radius: 10px; background: var(--track); }
+#boardJoin p { flex: 1; margin: 0; line-height: 1.25; }
+#board #boardJoin button { min-height: 44px; padding: 0 16px; }
+@media (max-width: 480px) { #board #boardWho button { padding: 0 9px; font-size: 15px; } }
+@media (max-height: 520px) and (min-aspect-ratio: 11/10) { #boardJoin { margin: 6px 12px 0 !important; padding-block: 2px !important; } }

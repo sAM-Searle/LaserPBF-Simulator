@@ -1,6 +1,13 @@
 // The player's own screen: make a username and avatar, switch players, and take progress along.
 // menu.js puts #playerChip in the menu and calls `lpbfProfile.create()` before Challenge mode.
 {
+    // ---- Shared leaderboard ----
+    // The web app address from google-leaderboard/README.md, ending in /exec. While it is empty,
+    // scores stay in each player's own browser.
+    const SCORES_URL = 'https://script.google.com/macros/s/AKfycbyKtwaSp8RyvoivZEn7B-UZ54vdrkJ7VguKrcaEn8D0DyEehozvt90bFoCS-49F5LiEtw/exec';
+    // Where players can ask about their data: a web page, or 'mailto:' and an address
+    const CONTACT = 'https://github.com/sAM-Searle/LaserPBF-Simulator/issues';
+
     const { Players, FEATURES, avatarSvg, randomAvatar } = GamePlayers;
     const $ = id => document.getElementById(id);
 
@@ -16,7 +23,23 @@
         }
     }
     const storage = openStorage();
-    const players = new Players(storage, new GameRuns.LocalStore(storage, GameRuns.rulesId(GameConfig)));
+    // Pages inside claude.ai can't reach other sites, so there the game keeps to this browser
+    const online = Boolean(SCORES_URL) && !window.claude;
+    const rules = GameRuns.rulesId(GameConfig);
+    const store = online ? new GameRuns.SharedStore(storage, rules, SCORES_URL) : new GameRuns.LocalStore(storage, rules);
+    const players = new Players(storage, store);
+    if (online) store.catchUp();
+
+    const NOTICE = `
+        <details class="notice"><summary>What is stored, and where?</summary>
+            <ul>
+                <li><b>What:</b> your username, your character, and for each layer your best score with its time and date. A random key marks the scores as yours. Laser paths stay in this browser.</li>
+                <li><b>Where:</b> in a Google Sheet of the maker of this game. Everyone who plays can see the leaderboard. Google runs the service, possibly outside the EU, and sees your internet address whenever the game loads or sends scores.</li>
+                <li><b>Why:</b> only to show the leaderboard, and only if you agree.</li>
+                <li><b>How long:</b> until two years after you set a score, or until you leave. You can leave at any time in the player screen, which removes your rows. Google may keep older versions of the sheet for a while.</li>
+                <li><b>Questions:</b> <a href="${CONTACT}" target="_blank" rel="noopener">contact the maker</a>. You can also ask to see, correct or delete your data, or complain to your data protection authority.</li>
+            </ul>
+        </details>`;
 
     document.body.insertAdjacentHTML('beforeend', `
         <dialog id="profile" aria-labelledby="profileTitle">
@@ -56,6 +79,8 @@
                         <p id="usernameNote">Other players may see this name on the leaderboard, so don't use your real name.</p>
                     </div>
                 </div>
+                ${online && !store.status(isNew ? '' : now.name) ? `
+                    <label id="shareLabel"><input type="checkbox" id="share"><span>Put my username, character and scores on the shared leaderboard. I'm 13 or older.</span></label>${NOTICE}` : ''}
                 <div id="editorButtons"><button type="button" id="shuffle">Surprise me</button><button class="main">${isNew ? 'Create player' : 'Save'}</button></div>
                 ${FEATURES.map((f, i) => `<fieldset data-feature="${i}"><legend>${f.name}</legend>
                     ${(f.colours ?? f.options).map((option, n) => `<button type="button" data-n="${n}" ${f.colours
@@ -81,6 +106,7 @@
             note.classList.toggle('wrong', Boolean(text));
             input.setAttribute('aria-invalid', Boolean(text));
         };
+        if (online && !isNew && store.status(now.name) === 'refused') warn('This name is taken on the shared leaderboard.');
         input.addEventListener('input', () => warn(null));
         $('shuffle').addEventListener('click', () => { avatar = randomAvatar(); draw(); });
         $('editor').addEventListener('click', e => {
@@ -97,9 +123,24 @@
                 input.focus();
                 return;
             }
+            const share = Boolean($('share')?.checked), button = $('editor').querySelector('.main'), label = button.textContent;
+            if (share || (online && !isNew && store.status(now.name))) {
+                button.disabled = true;
+                button.textContent = 'Checking the name…';
+                const free = await store.isFree(GamePlayers.tidyName(input.value), isNew ? '' : now.name);
+                if (!input.isConnected || !dialog.open) return; // closed in the meantime
+                button.disabled = false;
+                button.textContent = label;
+                if (!free) {
+                    warn('This name is taken on the shared leaderboard.');
+                    input.focus();
+                    return;
+                }
+            }
             try {
                 if (how === 'add') players.add(input.value, avatar);
                 else await players.edit(input.value, avatar);
+                if (share) store.join(players.current);
             } catch {
                 return warn('This could not be saved: the browser storage is full.');
             }
@@ -109,6 +150,56 @@
         if (matchMedia('(pointer: fine)').matches) input.focus(); // on a phone the keyboard would cover the avatar
     }
 
+    // ---- Joining and leaving the shared leaderboard ----
+    function join() {
+        const now = players.current;
+        if (now.guest) return editor('edit', () => dialog.close());
+        show('Join the shared leaderboard', `
+            <div id="profileMe"></div>
+            <p>Everyone who plays can then see your username, your character and your best scores, including the ones you already have.</p>
+            ${NOTICE}
+            <p id="profileNote" role="status"></p>
+            <div class="buttons"><button id="joinNow" class="main">I'm 13 or older, join</button></div>`);
+        $('profileMe').innerHTML = avatarSvg(now.avatar);
+        $('profileMe').append(element('b', now.name));
+        $('joinNow').addEventListener('click', async () => {
+            $('joinNow').disabled = true;
+            $('joinNow').textContent = 'Joining…';
+            await store.join(now);
+            changed(false);
+            if (!dialog.open || !$('joinNow')) return;
+            if (store.status(now.name) === 'refused') editor('edit', () => dialog.close());
+            else dialog.close();
+        });
+    }
+
+    // What the player screen says about the shared leaderboard
+    function sharing(say) {
+        const { name } = players.current, status = store.status(name), box = $('profileShared');
+        box.append(element('h3', 'Shared leaderboard'), element('p', {
+            joined: 'Everyone who plays can see your username, character and best scores.',
+            refused: 'Your scores are not shared, because this username is taken or not allowed there. Change it to continue.'
+        }[status] ?? 'Your scores are not on it. Only you see them, in this browser.'));
+        const button = element('button', status ? 'Take me off the shared leaderboard' : 'Join the shared leaderboard');
+        box.insertAdjacentHTML('beforeend', NOTICE);
+        box.append(button);
+        button.addEventListener('click', async () => {
+            if (!status) return join();
+            button.disabled = true;
+            button.textContent = 'Removing your scores…';
+            try {
+                await store.leave(name);
+            } catch {
+                button.disabled = false;
+                button.textContent = 'Take me off the shared leaderboard';
+                return say(OFFLINE, true);
+            }
+            changed(false);
+            if (dialog.open) home('Your scores are off the shared leaderboard. You still have them in this browser.');
+        });
+    }
+    const OFFLINE = 'The shared leaderboard could not be reached, so nothing was deleted. Please try again.';
+
     // ---- Overview ----
     function home(message = '') {
         const now = players.current, { others } = players;
@@ -116,8 +207,9 @@
             <div id="profileMe"></div>
             <p>${storage.brief ? 'This browser blocks saving, so your progress is lost when you close the page. Take a progress code or save file with you.'
                 : 'Your stars, best scores and laser paths are saved in this browser automatically.'}</p>
+            <div id="profileShared"></div>
             <h3>Continue on another device</h3>
-            <p>Copy the progress code and load it there. It holds your player, stars and best scores. The save file also has your leaderboard scores and laser paths.</p>
+            <p>Copy the progress code and load it there. It holds your player, stars and best scores. The save file also has your leaderboard scores and laser paths.${online && store.status(now.name) ? ' Keep both to yourself: anyone who has them can play as you.' : ''}</p>
             <textarea id="myCode" readonly rows="3" aria-label="Your progress code"></textarea>
             <div class="buttons"><button id="copyCode">Copy code</button><button id="saveFile">Save file</button></div>
             <h3>Load progress</h3>
@@ -143,6 +235,8 @@
         const edit = element('button', now.guest ? 'Create your player' : 'Change');
         me.append(element('b', now.guest ? 'Guest' : now.name), edit);
         edit.addEventListener('click', () => editor('edit', home));
+
+        if (online) sharing(say);
 
         $('myCode').value = players.code();
         $('copyCode').addEventListener('click', async () => {
@@ -197,7 +291,14 @@
                 remove.textContent = 'Press again to delete all scores and progress';
                 return;
             }
-            await players.remove();
+            remove.disabled = true;
+            try {
+                await players.remove();
+            } catch {
+                remove.disabled = false;
+                remove.textContent = 'Delete this player';
+                return say(OFFLINE, true);
+            }
             changed(true);
             home('Player deleted.');
         });
@@ -228,6 +329,8 @@
         players,
         brief: Boolean(storage.brief),
         open: () => home(),
+        join,
+        offline: OFFLINE,
         // Make a profile first, then go on. Closing the screen cancels.
         create(then) {
             editor('edit', () => { dialog.close(); then(); });

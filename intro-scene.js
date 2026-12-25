@@ -15,6 +15,10 @@
         { from: 16.7, to: 18.2, at: 'phone', text: 'Bzzzt!' },
         { from: 24.0, to: 26.7, at: 'head', text: "Uh-oh, that's not good." }
     ];
+    // Christmas extra: a Santa hat, and a greeting on the menu. Set to false to take both away.
+    const CHRISTMAS = true;
+    const GREETING = 'Merry Christmas! Friends of the yellow stairs! Hope this little game helps you explain what you do all day to your family, or pass the time if they start talking politics.\n-Much love, Sam';
+
     // A tap jumps to the next of these
     const BEATS = [CUE.talk1, CUE.screen, CUE.talk2, CUE.phone, CUE.message, CUE.talk3, CUE.stand, CUE.menu];
 
@@ -497,7 +501,8 @@
             // Long locks on top: each follows a curve, is ridged along the middle and tapers to a point
             const centre = new Vector3(0, 0.08, -0.02);
             const lock = (colour, width, thick, ...points) => {
-                const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new Vector3(x * 1.05, y > 0.2 ? 0.2 + (y - 0.2) * 0.9 : y, z))), STEPS = 8, rows = [];
+                const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => (CHRISTMAS && y > 0.19 ? [x * 0.86, Math.min(y, 0.3), z * 0.84] : [x, y, z])) // tucked under the hat
+                    .map(([x, y, z]) => new Vector3(x * 1.05, y > 0.2 ? 0.2 + (y - 0.2) * 0.9 : y, z))), STEPS = 8, rows = [];
                 for (let i = 0; i <= STEPS; i++) {
                     const u = i / STEPS, at = curve.getPoint(u), along = curve.getTangent(u);
                     const out = at.clone().sub(centre).normalize();
@@ -534,6 +539,7 @@
             lock(C.hair, 0.04, 0.028, [0.06, 0.28, 0.045], [0.13, 0.25, 0.055], [0.165, 0.17, 0.05], [0.156, 0.07, 0.04]);
             lock(C.hairLight, 0.028, 0.024, [0.05, 0.262, 0.1], [0.105, 0.24, 0.112], [0.147, 0.175, 0.095], [0.15, 0.095, 0.07]);
             lock(C.hairMid, 0.026, 0.02, [0.035, 0.232, 0.135], [0.08, 0.222, 0.138], [0.122, 0.182, 0.118], [0.147, 0.11, 0.082]);
+            if (CHRISTMAS) this._addSantaHat(k);
             const bust = k.mesh();
             h.add(bust);
 
@@ -572,6 +578,28 @@
             h.add(this.lips);
             this.mouth = part('#8a332c', ball, 0, -0.118, 0.146);
             this.sweat = part('#9fe3ff', new THREE.ConeGeometry(0.02, 0.06, 5), 0.146, 0.1, 0.09);
+        }
+
+        // Rings from the brim to the tip: [x, y, z, radius, tilt]. The end flops over to his left.
+        _addSantaHat(k) {
+            const RED = ['#d3262b', '#b81d24'], SIDES = 12;
+            const rings = [[0, 0.205, -0.012, 0.2, 0], [0, 0.29, -0.02, 0.186, 0], [0.012, 0.37, -0.03, 0.145, -0.15], [0.05, 0.44, -0.035, 0.1, -0.6], [0.115, 0.465, -0.03, 0.07, -1.3], [0.18, 0.43, -0.015, 0.045, -2.1], [0.215, 0.365, 0, 0.02, -2.7]]
+                .map(([x, y, z, r, tilt]) => Array.from({ length: SIDES }, (_, n) => {
+                    const a = (n / SIDES) * Math.PI * 2, across = Math.cos(a) * r;
+                    return [x + across * Math.cos(tilt), y + across * Math.sin(tilt), z + Math.sin(a) * r];
+                }));
+            for (let i = 0; i < rings.length - 1; i++) {
+                const tris = [];
+                for (let n = 0; n < SIDES; n++) {
+                    const m = (n + 1) % SIDES, [a, b, c, d] = [rings[i][n], rings[i][m], rings[i + 1][m], rings[i + 1][n]];
+                    tris.push([a, c, b], [a, d, c]);
+                }
+                const g = new THREE.BufferGeometry();
+                g.setAttribute('position', new THREE.Float32BufferAttribute(tris.flat(2), 3));
+                k.add(g, RED[i % 2]);
+            }
+            k.add(new THREE.TorusGeometry(0.192, 0.036, 6, 14), '#f7f4ee', [0, 0.215, -0.012], [Math.PI / 2 - 0.1, 0, 0], [1, 1, 1.15]);
+            k.add(new THREE.IcosahedronGeometry(0.05, 1), '#f7f4ee', [0.222, 0.335, 0.004]);
         }
 
         // Two-bone reach from a to b, bending towards `pole`
@@ -629,7 +657,7 @@
 
     // ---- Stage ----
     class IntroScene {
-        // onFrame receives { line, x, y, state } so the page can place the speech bubble
+        // onFrame receives { line, beside, x, y, state } so the page can place the speech bubble
         constructor(canvas, { touch = false, calm = false, onFrame = () => {} } = {}) {
             this.canvas = canvas;
             this.calm = calm; // reduced motion: cuts only, no camera moves
@@ -724,6 +752,7 @@
 
         resize() {
             const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
+            this.resized = w !== this.width || h !== this.height;
             this.width = w; this.height = h;
             this.renderer.setPixelRatio(this.ratio);
             this.renderer.setSize(w, h, false);
@@ -800,6 +829,7 @@
             p.headPitch = 0.02; p.headYaw = -0.12 * Math.sin(t * 5) * gait;
             // Waiting at the menu, nervously: hand at his chin, restless, eyes darting between the machine and the player
             if (idle > 0) {
+                if (CHRISTMAS && t > CUE.menu && t < CUE.menu + 9) p.talk = Math.abs(Math.sin(t * 13));
                 const m = t - CUE.menu, breathe = Math.sin(m * 3);
                 p.sway = (0.018 * Math.sin(m * 1.3) + 0.0025 * Math.sin(m * 21)) * idle;
                 p.hip -= 0.006 * (1 + breathe) * idle;
@@ -922,16 +952,19 @@
             cam.updateMatrixWorld();
             this.renderer.render(this.scene, cam);
 
-            const line = this.state === 'intro' ? LINES.find(l => t > l.from && t < l.to) : null;
+            const line = this.state === 'intro' ? LINES.find(l => t > l.from && t < l.to)
+                : CHRISTMAS && this.state === 'menu' && !this.resized ? { at: 'head', text: GREETING, beside: true } : null; // left out for one frame after a resize, so the page measures it again
+            this.resized = false;
             let x = 0, y = 0;
             if (line) {
                 const spot = line.at === 'phone' ? this.phone.position.clone().add(new Vector3(0, 0.06, 0))
-                    : this.man.head.localToWorld(new Vector3(0, 0.31, 0));
+                    : this.man.head.localToWorld(new Vector3(0, CHRISTMAS ? 0.44 : 0.31, 0));
+                if (line.beside) this.man.head.getWorldPosition(spot).add(new Vector3(0.27, 0.08, 0));
                 spot.project(cam);
                 x = (spot.x * 0.5 + 0.5) * this.width;
                 y = (0.5 - spot.y * 0.5) * this.height;
             }
-            this.onFrame({ line: line?.text ?? '', x, y, state: this.state });
+            this.onFrame({ line: line?.text ?? '', beside: !!line?.beside, x, y, state: this.state });
         }
 
         _loop(now) {

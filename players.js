@@ -4,8 +4,8 @@
     const Runs = typeof require === 'function' ? require('./runs.js') : root.GameRuns;
 
     // ---- Usernames ----
-    // This list stops the obvious cases. Once names are shared between players, the server has
-    // to check them too, and someone has to be able to remove a name.
+    // This list stops the obvious cases. The shared leaderboard checks names again with the same
+    // rules (google-leaderboard/Code.gs), and its owner can block a name.
     const NEVER = ['fuck', 'fuk', 'shit', 'cunt', 'bitch', 'nigg', 'fagg', 'whore', 'slut', 'wank', 'penis', 'vagina', 'pussy',
         'dildo', 'porn', 'rapist', 'retard', 'hitler', 'nazi', 'siegheil', 'kanker', 'tyfus', 'neuk', 'hoer', 'klootzak', 'flikker',
         'makak', 'salope', 'putain', 'encule', 'connard', 'fotze', 'arschloch', 'wichser', 'schlampe', 'hurensohn'];
@@ -54,10 +54,13 @@
         return FEATURES.map((f, i) => Math.floor(hash / (i * 5 + 3)) % choices(f)).join('');
     }
 
-    function avatarSvg(avatar) {
-        const [skin, hair, tint, eyewear, beard, clothes, back] = [...(isAvatar(avatar) ? avatar : defaultAvatar(''))].map(Number);
+    const p = (points, fill, extra = '') => `<path d="M${points}Z" fill="${fill}"${extra}/>`;
+    const digits = avatar => [...(isAvatar(avatar) ? avatar : defaultAvatar(''))].map(Number);
+
+    // The parts of a head and shoulders on a 100 x 100 field: hair behind, clothes, and the head itself
+    function portrait(avatar) {
+        const [skin, hair, tint, eyewear, beard, clothes] = digits(avatar);
         const [s, sDark] = SKIN[skin], [h, hDark] = HAIR[tint];
-        const p = (points, fill, extra = '') => `<path d="M${points}Z" fill="${fill}"${extra}/>`;
         const dots = (list, r, fill) => list.map(([x, y]) => p(`${x - r} ${y}L${x - r * 0.5} ${y - r}L${x + r * 0.5} ${y - r}L${x + r} ${y}L${x + r * 0.5} ${y + r}L${x - r * 0.5} ${y + r}`, fill)).join('');
 
         const behind = [,,,,
@@ -104,7 +107,51 @@
             '<g fill="#fff" fill-opacity=".25" stroke="#1c1f20" stroke-width="2.600"><path d="M31 40H48V51H33ZM52 40H69L67 51H52ZM48 43H52M31 42L28 41M69 42L72 41"/></g>',
             '<path d="M26 40H74V44H26Z" fill="#2b2f31"/><path d="M30 37H70L72 50L56 53L50 48L44 53L28 50Z" fill="#8fe3ff" fill-opacity=".6" stroke="#f0801f" stroke-width="2.500"/>'
         ][eyewear];
-        return `<svg viewBox="0 0 100 100" class="avatar" aria-hidden="true"><path d="M0 0H100V100H0Z" fill="${BACK[back]}"/>${behind}${outfit}${face}${facial}${mouth}${eyes}${front}${glasses}</svg>`;
+        return { behind, outfit, head: face + facial + mouth + eyes + front + glasses };
+    }
+
+    function avatarSvg(avatar) {
+        const { behind, outfit, head } = portrait(avatar);
+        return `<svg viewBox="0 0 100 100" class="avatar" aria-hidden="true"><path d="M0 0H100V100H0Z" fill="${BACK[digits(avatar)[6]]}"/>${behind}${outfit}${head}</svg>`;
+    }
+
+    // The same person from head to toe. Poses: 'cheer' (both arms up), 'wave' and 'stand'.
+    const POSES = {
+        cheer: [[[40, 84], [23, 70], [20, 42]], [[80, 84], [97, 70], [100, 42]]],
+        wave: [[[40, 84], [28, 104], [32, 126]], [[80, 84], [98, 74], [103, 46]]],
+        stand: [[[40, 84], [23, 103], [39, 121]], [[80, 84], [97, 103], [81, 121]]]
+    };
+    function characterSvg(avatar, pose = 'stand') {
+        const [skin, , , , , clothes] = digits(avatar), [s, sDark] = SKIN[skin];
+        const { behind, head } = portrait(avatar);
+        const [main, shade, legs, legsDark, sleeve, sleeveDark] = [
+            ['#f7f9f9', '#d9e0e1', '#3a4450', '#2b333c', '#f7f9f9', '#d9e0e1'],
+            ['#f0801f', '#cf6812', '#f0801f', '#cf6812', '#3c4a57', '#2f3a45'],
+            ['#34507f', '#273e65', '#77828c', '#5f6972', '#34507f', '#273e65'],
+            ['#2f9e5b', '#247d47', '#3f5f93', '#314b75', '#2f9e5b', '#247d47'],
+            ['#7b52b9', '#613f95', '#39424b', '#2a3138', '#7b52b9', '#613f95']
+        ][clothes];
+        const line = (points, colour, width) => `<path d="M${points.map(q => q.join(' ')).join('L')}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linejoin="round"/>`;
+        const arms = POSES[pose].map(([shoulder, elbow, hand], side) => {
+            const shirt = clothes === 3; // short sleeves
+            const [x, y] = hand, [cloth, bare] = side ? [sleeveDark, sDark] : [sleeve, s];
+            return line([shoulder, elbow, hand], shirt ? bare : cloth, shirt ? 9 : 12)
+                + (shirt ? line([shoulder, elbow], cloth, 13) : '')
+                + p(`${x - 7} ${y}L${x - 4} ${y - 7}L${x + 4} ${y - 7}L${x + 7} ${y}L${x + 4} ${y + 7}L${x - 4} ${y + 7}`, bare);
+        }).join('');
+        const lower = p('41 122L60 122L58 196L43 196', legs) + p('60 122L79 122L77 196L62 196', legsDark)
+            + p('43 193L58 193L58 204L36 204L37 198', '#23282b') + p('62 193L77 193L83 198L84 204L62 204', '#161a1c');
+        const torso = p('40 77L52 73L68 73L80 77L83 90L79 130L41 130L37 90', main) + p('68 73L80 77L83 90L79 130L62 130L60 86', shade);
+        const details = [
+            p('41 126L79 126L84 160L63 160L60 132L57 160L36 160', main) + p('62 126L79 126L84 160L63 160L60 132', shade)
+                + p('52 73L68 73L60 92', '#2a9d8f') + p('52 73L48 82L60 100L60 92', '#e9eeee') + p('68 73L72 82L60 100L60 92', '#c5cfd0') + p('68 98H77V108H68', '#c5cfd0'),
+            p('40 77L52 73L68 73L80 77L83 92L37 92', '#3c4a57') + p('68 73L80 77L83 92L62 92L60 82', '#2f3a45') + p('45 75L51 73L53 92L47 92', '#f0801f') + p('69 73L75 75L73 92L67 92', '#cf6812') + p('52 94H68V106H52', '#ffd21f'),
+            p('46 77L52 70L68 70L74 77L60 87', '#4a6aa3') + p('48 108L72 108L76 124L44 124', '#273e65'),
+            p('52 73L68 73L60 80', s),
+            p('50 73L70 73L68 79L60 82L52 79', '#a583d8') + p('41 124L79 124L79 130L41 130', '#a583d8')
+        ][clothes];
+        const headAt = markup => `<g transform="translate(23 20) scale(.74)">${markup}</g>`;
+        return `<svg viewBox="8 10 104 196" class="character" aria-hidden="true">${headAt(behind)}${lower}${torso}${details}${arms}${headAt(head)}</svg>`;
     }
 
     // ---- Progress ----
@@ -127,16 +174,18 @@
 
     // ---- Progress code ----
     // Version, avatar, campaign layer, best score and stars per shape, username, checksum;
+    // version 2 also has the player's key for the shared leaderboard, after the username;
     // written with letters and digits that can't be mistaken for each other.
     const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
     const checksum = bytes => bytes.reduce((sum, b) => (sum * 31 + b + 1) % 65521, 1);
 
-    function toCode({ name, avatar, progress }) {
+    function toCode({ name, avatar, progress, key }) {
         const { campaign, best, stars } = cleanProgress(progress);
         const count = Math.max(0, ...[...Object.keys(best), ...Object.keys(stars)].map(i => Number(i) + 1));
-        const bytes = [1, ...[...avatar].map(Number), campaign >> 8, campaign & 255, count];
+        const bytes = [key ? 2 : 1, ...[...avatar].map(Number), campaign >> 8, campaign & 255, count];
         for (let i = 0; i < count; i++) bytes.push(i in best ? best[i] + 1 : 0, stars[i] ?? 0);
         bytes.push(...new TextEncoder().encode(name));
+        if (key) bytes.push(...key.match(/../g).map(b => parseInt(b, 16)));
         const sum = checksum(bytes);
         bytes.push(sum >> 8, sum & 255);
         let bits = bytes.map(b => b.toString(2).padStart(8, '0')).join('');
@@ -149,7 +198,8 @@
         const bits = [...letters].map(c => LETTERS.indexOf(c).toString(2).padStart(5, '0')).join('');
         const bytes = (bits.match(/[01]{8}/g) ?? []).map(b => parseInt(b, 2));
         const sum = bytes.splice(-2);
-        if (/[^0-9A-HJKMNP-TV-Z]/.test(letters) || bytes.length < 12 || checksum(bytes) !== sum[0] * 256 + sum[1] || bytes[0] !== 1) return null;
+        if (/[^0-9A-HJKMNP-TV-Z]/.test(letters) || bytes.length < 12 || checksum(bytes) !== sum[0] * 256 + sum[1] || ![1, 2].includes(bytes[0])) return null;
+        const key = bytes[0] === 2 && bytes.splice(-10).map(b => b.toString(16).padStart(2, '0')).join('');
         const count = bytes[10], best = {}, stars = {};
         for (let i = 0; i < count; i++) {
             const [score, won] = bytes.slice(11 + i * 2);
@@ -159,7 +209,8 @@
         return {
             avatar: bytes.slice(1, 8).join(''),
             name: new TextDecoder().decode(Uint8Array.from(bytes.slice(11 + count * 2))),
-            progress: cleanProgress({ campaign: bytes[8] * 256 + bytes[9], best, stars })
+            progress: cleanProgress({ campaign: bytes[8] * 256 + bytes[9], best, stars }),
+            ...(key && { key })
         };
     }
 
@@ -245,13 +296,16 @@
         }
 
         // ---- Taking a player to another device ----
-        _save() { return { ...this.current, progress: cleanProgress(this.progress.get()) }; }
+        _save() {
+            const { current } = this;
+            return { ...current, progress: cleanProgress(this.progress.get()), key: this.store.keyOf(current.name) ?? undefined };
+        }
 
         code() { return toCode(this._save()); }
 
         async file() {
-            const { name, avatar, progress } = this._save();
-            return JSON.stringify({ kind: 'lpbf-player', v: 1, name, avatar, progress, runs: await this.store.runsOf(name) });
+            const { name, avatar, progress, key } = this._save();
+            return JSON.stringify({ kind: 'lpbf-player', v: 1, name, avatar, progress, key, runs: await this.store.runsOf(name) });
         }
 
         // Load a progress code or the contents of a save file, and play on as that player.
@@ -272,14 +326,15 @@
             this._write(profiles);
             this.use(name, false);
             for (const run of (Array.isArray(data.runs) ? data.runs : []).filter(Runs.isRun)) {
-                await this.store.save(run, { name, avatar: data.avatar });
+                await this.store.keep(run, { name, avatar: data.avatar });
             }
             await this.store.rename(name, name, data.avatar);
+            if (/^[0-9a-f]{20}$/.test(data.key)) this.store.join?.({ name, avatar: data.avatar }, data.key);
             return name;
         }
     }
 
-    const api = { Players, FEATURES, avatarSvg, isAvatar, randomAvatar, defaultAvatar, nameProblem, tidyName, toCode, fromCode, mergeProgress };
+    const api = { Players, FEATURES, avatarSvg, characterSvg, isAvatar, randomAvatar, defaultAvatar, nameProblem, tidyName, toCode, fromCode, mergeProgress };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.GamePlayers = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -206,9 +206,9 @@
     }
 
     // ---- Storage ----
-    // Keeps runs in this browser. The leaderboard only uses these methods, so a store that
-    // shares them between players can take its place once the game has a host:
+    // Keeps runs in this browser:
     //   save(run, player)    keep a finished run, path included; returns { rank } on its layer
+    //   keep(run, player)    the same, for runs that come from a save file
     //   layers()             [{ layer, shape }] that have runs, in order
     //   board(layer)         ranked rows for one layer, or for all of them when layer is null
     //   path(id)             the full run, or null if its path is no longer kept
@@ -227,7 +227,11 @@
 
         _runs() { return this._all().filter(r => r.rules === this.rules); }
 
-        async save(run, player) {
+        save(run, player) { return this.keep(run, player); }
+
+        keyOf() { return null; } // only players on the shared leaderboard have a key
+
+        async keep(run, player) {
             const { path, ...summary } = { ...run, player: player.name, avatar: player.avatar };
             const write = () => {
                 this.storage.setItem(`lpbf:path:${run.id}`, path);
@@ -285,7 +289,153 @@
         }
     }
 
-    const api = { RunRecorder, encodePath, decodePath, replay, rulesId, layerBoard, totalBoard, LocalStore, callSign, isCallSign, isRun, GRID };
+    // Also puts scores on the leaderboard that all players share (google-leaderboard/Code.gs).
+    // Only for players who joined it, and without laser paths: those stay in this browser.
+    // 'lpbf:shared' has, for each of them, the secret key that proves the online scores are
+    // theirs, and what still has to be sent because there was no connection.
+    class SharedStore extends LocalStore {
+        constructor(storage, rules, url) {
+            super(storage, rules);
+            this.url = url;
+            this.kept = new Map(); // recent answers, so that switching back and forth is quick
+            this.queue = Promise.resolve();
+        }
+
+        _members() {
+            try { return JSON.parse(this.storage.getItem('lpbf:shared')) ?? {}; } catch { return {}; }
+        }
+
+        _member(name, change) {
+            const { [name]: member, ...others } = this._members();
+            if (change === undefined) return member;
+            if (change && !member && !change.key) return; // renamed or left in the meantime
+            this.storage.setItem('lpbf:shared', JSON.stringify(change ? { ...others, [name]: { ...member, ...change } } : others));
+        }
+
+        async _fetch(address, options) {
+            const stop = new AbortController(), timer = setTimeout(() => stop.abort(), WAIT);
+            try {
+                const answer = await (await fetch(address, { ...options, signal: stop.signal })).json();
+                if (answer.error) throw Object.assign(new Error(answer.error), { refused: answer.error === 'name' });
+                return answer;
+            } finally {
+                clearTimeout(timer);
+            }
+        }
+
+        // As plain text, because Google's scripts can't answer the check browsers do before sending JSON
+        _post(body) { return this._fetch(this.url, { method: 'POST', body: JSON.stringify(body) }); }
+
+        // Null, 'joined', or 'refused' when this name can't be used online
+        status(name) {
+            const member = this._member(name);
+            return member ? (member.refused ? 'refused' : 'joined') : null;
+        }
+
+        keyOf(name) { return this._member(name)?.key ?? null; }
+
+        // False only when someone else has the name; without a connection that shows up later
+        async isFree(name, player) {
+            try {
+                return (await this._post({ do: 'check', name, key: this.keyOf(player) ?? newKey() })).free !== false;
+            } catch {
+                return true;
+            }
+        }
+
+        // From now on this player's scores are shared, starting with the ones they have
+        join({ name, avatar }, key = null) {
+            const layers = this._runs().filter(r => r.player === name).map(r => r.layer);
+            this._member(name, { key: this.keyOf(name) ?? key ?? newKey(), avatar, unsent: [...new Set(layers)] });
+            return this.sync(name);
+        }
+
+        // Takes the player off the shared leaderboard. Throws when that can't be done now.
+        async leave(name) {
+            const key = this.keyOf(name);
+            if (!key) return;
+            await this.queue; // a score that is on its way would come back otherwise
+            await this._post({ do: 'forget', key });
+            this.kept.clear();
+            this._member(name, null);
+        }
+
+        // Send what is waiting for this player. Returns their { rank } on `layer`, or null if it has to wait.
+        sync(name, layer = null) {
+            const result = this.queue.then(async () => {
+                const member = this._member(name);
+                if (!member) return null;
+                const layers = [...new Set([...(layer === null ? [] : [layer]), ...member.unsent])];
+                this._member(name, { unsent: layers, waiting: true });
+                const runs = layers.map(l => layerBoard(this._runs(), l).find(r => r.player === name)).filter(Boolean)
+                    .map(({ layer: l, shape, overall, seconds }) => ({ layer: l, shape, overall, seconds }));
+                try {
+                    const { rank } = await this._post({ do: 'save', key: member.key, name, avatar: member.avatar, rules: this.rules, runs });
+                    this.kept.clear();
+                    this._member(name, { unsent: [], waiting: false, refused: false });
+                    return { rank };
+                } catch (error) {
+                    if (error.refused) this._member(name, { refused: true });
+                    return null;
+                }
+            });
+            this.queue = result.catch(() => {});
+            return result;
+        }
+
+        // After a time without connection
+        async catchUp() {
+            for (const [name, member] of Object.entries(this._members())) if (member.waiting && !member.refused) await this.sync(name);
+        }
+
+        async save(run, player) {
+            const { rank } = await this.keep(run, player);
+            if (!this.keyOf(player.name)) return { rank };
+            const shared = await this.sync(player.name, run.layer);
+            return shared ? { rank: shared.rank, shared: true } : { rank, shared: false };
+        }
+
+        async rename(from, to, avatar) {
+            const member = this._member(from);
+            await super.rename(from, to, avatar);
+            if (!member) return;
+            if (from !== to) this._member(from, null);
+            this._member(to, { ...member, avatar, waiting: true, refused: false });
+            this.sync(to); // the player doesn't have to wait for this
+        }
+
+        async forget(player) {
+            await this.leave(player.name);
+            await super.forget(player);
+        }
+
+        // Everyone's { layers, rows } for one layer or for all of them (null). `mine` marks the
+        // player's own row, with the id of its path if that is in this browser. Throws without connection.
+        async everyone(layer, player) {
+            const old = this.kept.get(layer);
+            if (!old || Date.now() - old.at > FRESH) {
+                const asked = this._fetch(`${this.url}?rules=${this.rules}&layer=${layer ?? 'all'}`);
+                asked.catch(() => this.kept.delete(layer));
+                this.kept.set(layer, { at: Date.now(), asked });
+            }
+            const answer = await this.kept.get(layer).asked;
+            const layers = new Map([...await this.layers(), ...answer.layers].map(l => [l.layer, l.shape]));
+            const joined = this.status(player) === 'joined';
+            return {
+                layers: [...layers].sort((a, b) => a[0] - b[0]).map(([l, shape]) => ({ layer: l, shape })),
+                rows: answer.rows.map(row => {
+                    const mine = joined && row.player === player;
+                    const own = mine && layer !== null && layerBoard(this._runs(), layer).find(r => r.player === player && r.overall === row.overall);
+                    return { ...row, mine, ...(own && { id: own.id }) };
+                })
+            };
+        }
+    }
+    const WAIT = 15000;  // milliseconds; Google's script can need a few seconds to wake up
+    const FRESH = 20000;
+    const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.toString(16).padStart(2, '0')).join('');
+
+    const api = { RunRecorder, encodePath, decodePath, replay, rulesId, layerBoard, totalBoard, LocalStore, SharedStore, callSign, isCallSign, isRun, GRID };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.GameRuns = api;
 })(typeof window !== 'undefined' ? window : globalThis);

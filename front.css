@@ -22,6 +22,9 @@
 }
 #bubble::after { content: ''; position: absolute; left: var(--tail, 50%); bottom: -13px; margin-left: -10px; border: 10px solid transparent; border-top: 14px solid #fff; border-bottom: 0; }
 #bubble span { display: block; animation: say .22s ease-out; }
+/* The menu greeting: longer, so it goes to the right of his head instead of above it */
+#bubble.beside { width: min(400px, 64vw); max-width: none; padding: 12px 14px; font-size: clamp(15px, 2.6vmin, 20px); white-space: pre-line; }
+#bubble.beside::after { left: -13px; top: var(--tail); bottom: auto; margin: -10px 0 0; border: 10px solid transparent; border-right: 14px solid #fff; border-left: 0; }
 @keyframes say { from { opacity: 0; transform: scale(.85); } }
 
 /* Menu */

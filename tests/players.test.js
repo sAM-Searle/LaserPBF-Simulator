@@ -1,7 +1,7 @@
 // Run with: node tests/players.test.js
 const assert = require('assert');
 const { LocalStore, encodePath } = require('../runs.js');
-const { Players, FEATURES, avatarSvg, isAvatar, randomAvatar, defaultAvatar, nameProblem, toCode, fromCode, mergeProgress } = require('../players.js');
+const { Players, FEATURES, avatarSvg, characterSvg, isAvatar, randomAvatar, defaultAvatar, nameProblem, toCode, fromCode, mergeProgress } = require('../players.js');
 
 const device = () => {
     const items = new Map();
@@ -27,7 +27,7 @@ const run = (id, layer, overall) => ({
     for (const bad of ['', '9999999', '000000', '00000000', '<svg>00', null, 1111111]) assert(!isAvatar(bad), String(bad));
     FEATURES.forEach((f, i) => (f.colours ?? f.options).forEach((_, n) => {
         const svg = avatarSvg('0'.repeat(i) + n + '0'.repeat(6 - i));
-        assert(!/undefined|NaN/.test(svg), `${f.name} ${n}`);
+        assert(!/undefined|NaN/.test(svg + characterSvg('0'.repeat(i) + n + '0'.repeat(6 - i), 'wave')), `${f.name} ${n}`);
     }));
     assert(!avatarSvg('"><script>').includes('script'));
 

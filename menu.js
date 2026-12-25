@@ -10,28 +10,26 @@
 
     // ---- Saved choices and progress, kept in this browser ----
     const KEY = 'lpbf-game';
-    const saved = { seenIntro: false, alwaysIntro: false, effects: 'full', reach: 'normal', campaign: 0, best: {}, stars: {} };
+    const saved = { seenIntro: false, alwaysIntro: false, effects: 'full', campaign: 0, best: {}, stars: {} };
     try { Object.assign(saved, JSON.parse(localStorage.getItem(KEY))); } catch { /* start fresh */ }
     const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* not remembered */ } };
 
     const FULL = { maxSparks: visual.maxSparks, maxGrains: visual.maxGrains };
-    const REACH = { near: 24, normal: game.touchOffset, far: 80 };
     function applySettings() {
         const share = { full: 1, few: 0.3, off: 0 }[saved.effects] ?? 1;
         for (const k in FULL) visual[k] = Math.round(FULL[k] * share);
-        game.touchOffset = REACH[saved.reach] ?? REACH.normal;
     }
     applySettings();
 
     // ---- Stars ----
     // One star for each grade above the lowest one in game-config.js. Challenge mode
-    // opens once the first few campaign parts all have three stars.
+    // opens once the first few campaign parts all have enough of them.
     const STAR_SCORES = scoring.grades.map(g => g.min).filter(min => min > 0).sort((a, b) => a - b);
     const FULL_STARS = STAR_SCORES.length;
     const shapeOf = layer => layer % GameCore.SHAPES.length;
     const starsFor = score => STAR_SCORES.filter(min => score >= min).length;
-    const PARTS_TO_UNLOCK = 3;
-    const challengeOpen = () => GameCore.SHAPES.slice(0, PARTS_TO_UNLOCK).every((_, i) => (saved.stars[i] ?? 0) >= FULL_STARS);
+    const PARTS_TO_UNLOCK = 3, STARS_TO_UNLOCK = 2;
+    const challengeOpen = () => GameCore.SHAPES.slice(0, PARTS_TO_UNLOCK).every((_, i) => (saved.stars[i] ?? 0) >= STARS_TO_UNLOCK);
     const drawStars = n => `<span class="stars" role="img" aria-label="${n} of ${FULL_STARS} stars">${STAR_SCORES.map((_, i) =>
         `<svg viewBox="0 0 24 24" class="${i < n ? 'won' : ''}"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.6 1.3 6.7-6-3.4-6 3.4 1.3-6.7-5-4.6 6.8-.8z"/></svg>`).join('')}</span>`;
 
@@ -66,7 +64,10 @@
             <button id="openHelp">Help</button>
             <button id="openSettings">Settings</button>
         </nav>
-        <button id="playerChip" hidden></button>
+        <div id="playerBar" hidden>
+            <button id="playerChip"></button>
+            <button id="openBoard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h4v3a5 5 0 0 1-4.600 5A5 5 0 0 1 13 15.900V18h4v3H7v-3h4v-2.100A5 5 0 0 1 7.600 13 5 5 0 0 1 3 8V5h4zM5 7v1a3 3 0 0 0 2 2.800V7zm14 0h-2v3.800A3 3 0 0 0 19 8z" fill="currentColor"/></svg>Leaderboard</button>
+        </div>
         <section id="sheet" aria-labelledby="sheetTitle" hidden>
             <header><button id="back">Back</button><h2 id="sheetTitle"></h2></header>
             <div id="sheetBody" tabindex="-1"></div>
@@ -83,18 +84,25 @@
 
     // ---- Speech bubble and changes of state, called for every frame of the scene ----
     let said = '', bubbleBox = null, stage = '';
-    function drawFrame({ line, x, y, state }) {
+    function drawFrame({ line, beside, x, y, state }) {
         if (state !== stage) setStage(state);
         const bubble = $('bubble');
         if (line !== said) {
             said = line;
             bubble.hidden = !line;
             if (!line) return;
+            bubble.classList.toggle('beside', beside);
             bubble.innerHTML = '<span></span>';
             bubble.firstChild.textContent = line;
-            bubbleBox = { w: bubble.offsetWidth, h: bubble.offsetHeight };
+            bubbleBox = { w: bubble.offsetWidth, h: bubble.offsetHeight, below: $('playerBar').getBoundingClientRect().bottom };
         }
         if (!line) return;
+        if (beside) { // to the right of him, under the player buttons
+            const top = Math.max(bubbleBox.below + 12, y - bubbleBox.h * 0.5);
+            bubble.style.transform = `translate(${Math.min(innerWidth - bubbleBox.w - 12, x + 14)}px, ${top}px)`;
+            bubble.style.setProperty('--tail', `${Math.max(24, Math.min(bubbleBox.h - 24, y - top))}px`);
+            return;
+        }
         const left = Math.max(12, Math.min(innerWidth - bubbleBox.w - 12, x - bubbleBox.w * 0.5));
         const top = Math.max(innerHeight * 0.09 + 8, y - bubbleBox.h - 16);
         bubble.style.transform = `translate(${left}px, ${top}px)`;
@@ -106,7 +114,7 @@
         stage = state;
         front.classList.toggle('intro', state === 'intro');
         $('introBar').hidden = state !== 'intro';
-        $('menu').hidden = $('playerChip').hidden = state !== 'menu';
+        $('menu').hidden = $('playerBar').hidden = state !== 'menu';
         if (state !== 'menu') return;
         labelModes();
         if (before === 'intro' && !saved.seenIntro) { saved.seenIntro = true; save(); }
@@ -122,7 +130,7 @@
         $('challengeLabel').textContent = open ? 'Pick a shape, beat your best' : 'Locked';
         $('challengeBox').classList.remove('told');
         $('lockNote').hidden = open;
-        $('lockNote').innerHTML = `Get ${FULL_STARS} stars on the first ${PARTS_TO_UNLOCK} campaign parts to unlock this.
+        $('lockNote').innerHTML = `Get ${STARS_TO_UNLOCK} stars or more on each of the first ${PARTS_TO_UNLOCK} campaign parts to unlock this.
             <ul>${GameCore.SHAPES.slice(0, PARTS_TO_UNLOCK).map((shape, i) => `<li>${shape.name}${drawStars(saved.stars[i] ?? 0)}</li>`).join('')}</ul>`;
     }
 
@@ -236,7 +244,7 @@
         const shapes = GameCore.SHAPES.length, now = saved.campaign;
         openSheet('Campaign', `
             <button class="main" data-mode="campaign" data-layer="${now}">Play layer ${now + 1}: ${GameCore.getLayer(now, 1).name}</button>
-            <p>Or go back to a layer for more stars. You get ${STAR_SCORES.map((min, i) => `${i + 1} for a score of ${min}`).join(', ')}. ${FULL_STARS} stars on each of the first ${PARTS_TO_UNLOCK} parts unlock Challenge mode.</p>
+            <p>Or go back to a layer for more stars. You get ${STAR_SCORES.map((min, i) => `${i + 1} for a score of ${min}`).join(', ')}. ${STARS_TO_UNLOCK} stars on each of the first ${PARTS_TO_UNLOCK} parts unlock Challenge mode.</p>
             ${shapeGrid('campaign', i => (i <= now
                 ? { layer: i + shapes * Math.floor((now - i) / shapes), note: drawStars(saved.stars[i] ?? 0) }
                 : { layer: null, note: 'Not reached yet' }))}`);
@@ -247,7 +255,6 @@
     function openSettings() {
         openSheet('Settings', `
             <div class="setting"><span>Sparks and flying powder<small>Fewer runs smoother on a slow device</small></span>${choice('effects', [['full', 'Full'], ['few', 'Few'], ['off', 'Off']])}</div>
-            <div class="setting"><span>Laser distance above your finger<small>Touchscreens only</small></span>${choice('reach', [['near', 'Near'], ['normal', 'Normal'], ['far', 'Far']])}</div>
             <div class="setting"><span>Play the intro every time</span>${choice('alwaysIntro', [['true', 'On'], ['false', 'Off']])}</div>
             <div class="setting"><span>Intro</span><button id="replay">Watch again</button></div>
             <div class="setting"><span>Progress<small>Best scores, stars and campaign layer</small></span><button id="reset">Clear progress</button></div>`);
@@ -258,7 +265,7 @@
         const pct = v => `${Math.round(v * 100)}%`;
         const w = scoring.weights;
         const steer = touch
-            ? 'Put a finger on the powder and drag. The laser fires just above your fingertip, so your finger never hides it.'
+            ? 'Put a finger on the powder and drag. The laser fires right under your finger.'
             : 'Hold the mouse button down over the powder and drag. The laser fires where you point.';
         const strip = (label, marks) => `<li><svg viewBox="0 0 120 80" aria-hidden="true"><rect width="120" height="80" fill="#7d8385"/>${marks}</svg>${label}</li>`;
         const lines = (ys, width, colour) => ys.map(y => `<path d="M12 ${y}H108" stroke="#2b2d2e" stroke-width="${width + 3}" stroke-linecap="round"/><path d="M12 ${y}H108" stroke="${colour}" stroke-width="${width}" stroke-linecap="round"/>`).join('');
@@ -271,7 +278,7 @@
                 <li>Once ${pct(scoring.minFillToFinish)} is filled you can press Finish layer. Keep going first if you see gaps.</li>
                 <li>You get a score out of 100. Try the layer again, or move on to the next one.</li>
             </ol>
-            <p style="margin-top:10px"><b>Campaign</b> takes you through the layers in order and remembers where you were. You can go back to a layer for more stars. <b>Challenge mode</b> lets you pick any shape and beat your best score. It opens once the first ${PARTS_TO_UNLOCK} campaign parts have ${FULL_STARS} stars each, and asks you to make a player with a username and avatar.</p>
+            <p style="margin-top:10px"><b>Campaign</b> takes you through the layers in order and remembers where you were. You can go back to a layer for more stars. <b>Challenge mode</b> lets you pick any shape and beat your best score. It opens once the first ${PARTS_TO_UNLOCK} campaign parts have at least ${STARS_TO_UNLOCK} stars each, and asks you to make a player with a username and avatar.</p>
             <p>Your progress is saved in this browser by itself. To go on on another device, open your player in the menu and take your progress code along.</p>
 
             <h3>How to score well</h3>
@@ -294,7 +301,7 @@
                 <div><dt><i style="background:var(--ink)"></i>Build time, ${pct(w.time)}</dt><dd>Full marks if you beat the target for the shape. Bigger shapes get more time. At ${scoring.timeForZero} times the target it is 0.</dd></div>
             </dl>
             <h3>Stars</h3>
-            <p>You get ${STAR_SCORES.map((min, i) => `${i + 1} for a score of ${min}`).join(', ')}. Get ${FULL_STARS} on each of the first ${PARTS_TO_UNLOCK} campaign parts to unlock Challenge mode.</p>
+            <p>You get ${STAR_SCORES.map((min, i) => `${i + 1} for a score of ${min}`).join(', ')}. Get at least ${STARS_TO_UNLOCK} on each of the first ${PARTS_TO_UNLOCK} campaign parts to unlock Challenge mode.</p>
             <p>After each layer, the Defects map on the powder bed marks where you lost points in the same colours. The other maps show the energy, porosity and melt time. ${scoring.grades.map(g => `${g.min}+ is “${g.label}”`).slice(0, 3).join(', ')}, and anything lower is “${scoring.grades[3].label}”.</p>
 
             <h3 class="part">Extra info: the physics</h3>
@@ -321,6 +328,7 @@
     $('openHelp').addEventListener('click', openHelp);
     $('openSettings').addEventListener('click', openSettings);
     $('playerChip').addEventListener('click', () => lpbfProfile.open());
+    $('openBoard').addEventListener('click', () => lpbfLeaderboard.open());
     $('back').addEventListener('click', closeSheet);
     $('toMenu').addEventListener('click', showMenu);
     $('skip').addEventListener('click', e => { e.stopPropagation(); showMenu(); });

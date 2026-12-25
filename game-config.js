@@ -86,6 +86,16 @@ const GameConfig = {
         grainsPerSecond: 36,
         maxSparks: 110,
         maxGrains: 45,          // powder grains lifted into the air
+        // The melt pool erupts while it keyholes. Looks only.
+        keyhole: {
+            sparks: 4.8,        // times the normal number per second
+            grains: 5,
+            touchShare: 0.55,   // phones and tablets get this share of the two above, to stay smooth
+            room: 3.2,          // times the normal most at once
+            speed: 3,           // how much faster everything is thrown out
+            fade: 2.1,          // how much sooner it burns out
+            spin: 13            // how sharply sparks curl (radians per second, at most)
+        },
         recoatSeconds: 0.9
     }
 };

@@ -19,7 +19,6 @@
         sim: null,
         recorder: new GameRuns.RunRecorder(), // the laser path of this layer, for saved runs
         paused: false,   // true while the intro or menu (menu.js) covers the game
-        touchOffset: 48, // CSS pixels the laser sits above the fingertip, so the finger doesn't hide it
         start: null,     // start(layerIndex) begins that layer at once, on fresh powder
         lastResult: null
     };
@@ -74,10 +73,9 @@
 
     function toStage(e) {
         const box = stageBox ??= overlay.getBoundingClientRect();
-        const lift = e.pointerType === 'touch' ? game.touchOffset : 0;
         return {
             x: ((e.clientX - box.left) / box.width) * SIZE,
-            y: ((e.clientY - lift - box.top) / box.height) * SIZE
+            y: ((e.clientY - box.top) / box.height) * SIZE
         };
     }
 
@@ -219,24 +217,41 @@
 
     // Everything in the air: glowing spatter, and grey powder grains lifted off the bed
     let sparks = [], grains = [], sparksDue = 0, grainsDue = 0;
+    let eruption = 0; // 0..1, how hard the melt pool is blowing out metal from a keyhole
+    function updateEruption(keyhole, dt) {
+        eruption += ((keyhole ? 1 : 0) - eruption) * (1 - Math.exp(-dt / (keyhole ? 0.06 : 0.2)));
+        if (eruption < 0.01) eruption = 0;
+    }
+
     function updateSparks(firing, dt) {
+        const { keyhole } = visual;
+        const share = touch ? keyhole.touchShare : 1;
+        const grown = times => 1 + (times - 1) * eruption;
         if (firing && !reducedMotion && laser.pos) {
             // The same number per second at every frame rate
-            sparksDue = Math.min(visual.maxSparks, sparksDue + visual.sparksPerSecond * dt);
+            const maxSparks = visual.maxSparks * grown(keyhole.room), maxGrains = visual.maxGrains * grown(keyhole.room);
+            sparksDue = Math.min(maxSparks, sparksDue + visual.sparksPerSecond * grown(keyhole.sparks * share) * dt);
             for (; sparksDue >= 1; sparksDue--) {
-                if (sparks.length >= visual.maxSparks) continue;
-                const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 380;
-                sparks.push({ x: laser.pos.x, y: laser.pos.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1 });
+                if (sparks.length >= maxSparks) continue;
+                const wild = Math.random() < eruption * 0.85;
+                const a = Math.random() * Math.PI * 2, v = (120 + Math.random() * 380) * (wild ? keyhole.speed : 1);
+                sparks.push({
+                    x: laser.pos.x, y: laser.pos.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1,
+                    spin: wild ? (Math.random() * 2 - 1) * keyhole.spin : 0, // wild ones curl through the air
+                    blob: wild && Math.random() < 0.16                      // and some are big drops of metal
+                });
             }
-            grainsDue = Math.min(visual.maxGrains, grainsDue + visual.grainsPerSecond * dt);
+            grainsDue = Math.min(maxGrains, grainsDue + visual.grainsPerSecond * grown(keyhole.grains * share) * dt);
             for (; grainsDue >= 1; grainsDue--) {
-                if (grains.length >= visual.maxGrains) continue;
-                // Powder is sucked in from the rim of the melt pool, then carried off
+                if (grains.length >= maxGrains) continue;
+                // Powder is sucked in from the rim of the melt pool, then carried off.
+                // A keyhole blasts most of it outwards instead.
                 const rim = game.laser.spotRadius * view.zoom * (0.75 + Math.random() * 0.45);
-                const a = Math.random() * Math.PI * 2, v = 60 + Math.random() * 60;
+                const blast = Math.random() < eruption * 0.8;
+                const a = Math.random() * Math.PI * 2, v = blast ? -(250 + Math.random() * 450) : 60 + Math.random() * 60;
                 grains.push({
                     x: laser.pos.x + Math.cos(a) * rim, y: laser.pos.y + Math.sin(a) * rim,
-                    vx: -Math.cos(a) * v, vy: -Math.sin(a) * v, life: 1,
+                    vx: -Math.cos(a) * v, vy: -Math.sin(a) * v, life: 1, fade: blast ? keyhole.fade : 1,
                     size: 1.4 + Math.random() * 1.6, colour: `hsl(0 0% ${50 + Math.random() * 43}%)`
                 });
             }
@@ -249,8 +264,15 @@
             p.x += p.vx * dt;
             p.y += p.vy * dt;
         };
-        for (const s of sparks) { carry(s, sparkDrag); s.life -= dt * 1.1; }
-        for (const g of grains) { carry(g, grainDrag); g.life -= dt * 0.9; }
+        for (const s of sparks) {
+            if (s.spin) {
+                const c = Math.cos(s.spin * dt), n = Math.sin(s.spin * dt);
+                [s.vx, s.vy] = [s.vx * c - s.vy * n, s.vx * n + s.vy * c];
+            }
+            carry(s, s.spin ? sparkDrag * 0.4 : sparkDrag);
+            s.life -= dt * 1.1 * (s.spin ? keyhole.fade : 1);
+        }
+        for (const g of grains) { carry(g, grainDrag); g.life -= dt * 0.9 * g.fade; }
         sparks = sparks.filter(s => s.life > 0);
         grains = grains.filter(g => g.life > 0);
     }
@@ -315,18 +337,27 @@
         }
         ctx.globalAlpha = 1;
 
-        ctx.lineCap = 'round'; ctx.lineWidth = 2;
+        ctx.lineCap = 'round'; ctx.lineWidth = 2 + 1.2 * eruption;
         for (let shade = 0; shade < SPARK_SHADES && sparks.length; shade++) {
             const life = (shade + 1) / SPARK_SHADES;
             ctx.beginPath();
             for (const s of sparks) {
                 if (Math.min(SPARK_SHADES - 1, Math.floor(s.life * SPARK_SHADES)) !== shade) continue;
                 ctx.moveTo(s.x, s.y);
-                ctx.lineTo(s.x - s.vx * 0.025, s.y - s.vy * 0.025);
-                ink(s.x, s.y, 16);
+                const tail = s.spin ? 0.04 : 0.025, tx = s.x - s.vx * tail, ty = s.y - s.vy * tail;
+                ctx.lineTo(tx, ty);
+                ink(s.x, s.y, 4);
+                ink(tx, ty, 4);
             }
             ctx.strokeStyle = `rgba(255, ${150 + 100 * life}, ${90 * life}, ${life})`;
             ctx.stroke();
+        }
+        for (const s of sparks) {
+            if (!s.blob) continue;
+            const r = 2 + 3.5 * s.life;
+            ctx.fillStyle = `rgba(255, ${130 + 110 * s.life}, ${110 * s.life}, ${Math.min(1, s.life * 1.5)})`;
+            ctx.beginPath(); ctx.arc(s.x, s.y, r, 0, Math.PI * 2); ctx.fill();
+            ink(s.x, s.y, r);
         }
 
         if (!laser.pos || game.state !== 'playing') return;
@@ -353,7 +384,7 @@
     function guideText(firing) {
         const { fill, activeSteps } = game.sim;
         if (activeSteps === 0) {
-            return touch ? 'Put your finger just below a corner of the green square, then drag.'
+            return touch ? 'Put your finger in a corner of the green square, then drag.'
                 : 'Hold the mouse button in a corner of the green square, then drag.';
         }
         if (fill >= 0.97) return 'All filled! Press Finish layer.';
@@ -490,7 +521,7 @@
     }
 
     function showView(result) {
-        $('live').hidden = $('liveButtons').hidden = result;
+        $('pool').hidden = $('live').hidden = $('liveButtons').hidden = result;
         $('result').hidden = $('resultButtons').hidden = !result;
         if (result) $('hint').hidden = true;
         heat.canvas.style.visibility = result ? 'hidden' : 'visible';
@@ -513,6 +544,7 @@
         laser.path.clear();
         sparks = [];
         grains = [];
+        eruption = 0;
         maps.hide();
         $('title').textContent = `Layer ${index + 1}: ${game.sim.layer.name}`;
         $('hint').hidden = index !== TUTORIAL_LAYER;
@@ -598,6 +630,7 @@
             const at = firing && toBed(laser.pos);
             const temp = firing ? game.sim.poolTemperature(at.x, at.y, game.laser) : 0;
             updateWarning(firing, temp, dt);
+            updateEruption(temp >= overheatTemp, dt);
             // Ten times a second is plenty for numbers, and page updates are costly on phones
             if (now - lastPanel > 100) {
                 lastPanel = now;
